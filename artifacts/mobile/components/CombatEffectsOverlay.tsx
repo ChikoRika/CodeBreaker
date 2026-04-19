@@ -11,9 +11,10 @@ const ELEMENT_COLORS: Record<Element, string> = {
   heal:  "#00DD55",
   light: "#FFD700",
   wind:  "#CC44FF",
+  dark:  "#7B00FF",
 };
 
-const ELEMENTS: Element[] = ["fire", "water", "heal", "light", "wind"];
+const ELEMENTS: Element[] = ["fire", "water", "heal", "light", "wind", "dark"];
 const PARTICLES_PER_EL = 8;  // Increased for more Crash Fever-style density
 const PARTICLE_SIZES   = [14, 9, 12, 7, 11, 8, 13, 6];
 

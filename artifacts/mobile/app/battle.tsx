@@ -17,13 +17,128 @@ import AllyStrip from "@/components/AllyStrip";
 import FeverEffect from "@/components/FeverEffect";
 import CombatEffectsOverlay from "@/components/CombatEffectsOverlay";
 import AttackProjectileOverlay from "@/components/AttackProjectileOverlay";
-import { GameProvider, useGame, Element } from "@/context/GameContext";
+import { GameProvider, useGame, Element, BossSkillEffect } from "@/context/GameContext";
 import { playFeverStart } from "@/utils/SoundManager";
 import { playBattleBGM, stopBattleBGM, stopHomeBGM, playHomeBGM } from "@/utils/AudioManager";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { GameErrorFallback } from "@/components/GameErrorFallback";
 
 const { width: W, height: H } = Dimensions.get("window");
+
+// ─── 셔플 overlay ────────────────────────────────────────────────────────────
+
+function ShuffleOverlay({ visible }: { visible: boolean }) {
+  const op    = useRef(new Animated.Value(0)).current;
+  const scale = useRef(new Animated.Value(0.7)).current;
+  const prevVisible = useRef(false);
+  const [rendered, setRendered] = useState(false);
+
+  useEffect(() => {
+    if (visible && !prevVisible.current) {
+      prevVisible.current = true;
+      setRendered(true);
+      Animated.parallel([
+        Animated.timing(op,    { toValue: 1,   duration: 120, useNativeDriver: true }),
+        Animated.spring(scale, { toValue: 1.05, speed: 30, bounciness: 5, useNativeDriver: true }),
+      ]).start(() => {
+        Animated.sequence([
+          Animated.delay(500),
+          Animated.timing(op, { toValue: 0, duration: 300, useNativeDriver: true }),
+        ]).start(() => setRendered(false));
+      });
+    } else if (!visible) {
+      prevVisible.current = false;
+    }
+  }, [visible]);
+
+  if (!rendered) return null;
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", zIndex: 998, opacity: op }]} pointerEvents="none">
+      <Animated.View style={{ transform: [{ scale }], alignItems: "center", gap: 8 }}>
+        <Text style={{ fontSize: 46 }}>🔀</Text>
+        <Text style={{ color: "#CC44FF", fontSize: 22, fontWeight: "900", letterSpacing: 4 }}>SHUFFLE!</Text>
+        <Text style={{ color: "rgba(200,100,255,0.8)", fontSize: 11, fontWeight: "700" }}>퍼즐 블록이 뒤섞였습니다</Text>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+// ─── 천벌 overlay ─────────────────────────────────────────────────────────────
+
+function CheonbeolOverlay({ visible, stage }: { visible: boolean; stage: BossSkillEffect }) {
+  const flashOp   = useRef(new Animated.Value(0)).current;
+  const textScale = useRef(new Animated.Value(0.4)).current;
+  const textOp    = useRef(new Animated.Value(0)).current;
+  const swirlOp   = useRef(new Animated.Value(0)).current;
+  const shakeX    = useRef(new Animated.Value(0)).current;
+  const prevVisible = useRef(false);
+  const [rendered, setRendered] = useState(false);
+
+  useEffect(() => {
+    if (visible && !prevVisible.current) {
+      prevVisible.current = true;
+      setRendered(true);
+    } else if (!visible && prevVisible.current) {
+      prevVisible.current = false;
+      flashOp.setValue(0); textOp.setValue(0);
+      textScale.setValue(0.4); shakeX.setValue(0); swirlOp.setValue(0);
+      setRendered(false);
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    if (stage === "cheonbeol_charge") {
+      // Charging swirl
+      Animated.timing(swirlOp, { toValue: 0.6, duration: 600, useNativeDriver: true }).start();
+    } else if (stage === "cheonbeol") {
+      // Impact
+      Animated.loop(Animated.sequence([
+        Animated.timing(shakeX, { toValue:  12, duration: 45, useNativeDriver: true }),
+        Animated.timing(shakeX, { toValue: -12, duration: 45, useNativeDriver: true }),
+        Animated.timing(shakeX, { toValue:   7, duration: 35, useNativeDriver: true }),
+        Animated.timing(shakeX, { toValue:  -7, duration: 35, useNativeDriver: true }),
+      ]), { iterations: 6 }).start(() => shakeX.setValue(0));
+
+      Animated.sequence([
+        Animated.timing(flashOp, { toValue: 0.80, duration: 90,  useNativeDriver: true }),
+        Animated.timing(flashOp, { toValue: 0.30, duration: 200, useNativeDriver: true }),
+        Animated.timing(flashOp, { toValue: 0.60, duration: 80,  useNativeDriver: true }),
+        Animated.timing(flashOp, { toValue: 0.15, duration: 400, useNativeDriver: true }),
+        Animated.delay(800),
+        Animated.timing(flashOp, { toValue: 0,    duration: 700, useNativeDriver: true }),
+      ]).start();
+
+      Animated.sequence([
+        Animated.delay(200),
+        Animated.parallel([
+          Animated.spring(textScale, { toValue: 1.1, speed: 22, bounciness: 5, useNativeDriver: true }),
+          Animated.timing(textOp,   { toValue: 1, duration: 200, useNativeDriver: true }),
+        ]),
+        Animated.delay(1200),
+        Animated.timing(textOp, { toValue: 0, duration: 600, useNativeDriver: true }),
+      ]).start();
+    }
+  }, [stage]);
+
+  if (!rendered) return null;
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 999, alignItems: "center", justifyContent: "center", transform: [{ translateX: shakeX }] }]} pointerEvents="none">
+      {/* Purple flash */}
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "#4400AA", opacity: flashOp }]} />
+      {/* Charge swirl tint */}
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "#220055", opacity: swirlOp }]} />
+      {/* Boss skill text */}
+      <Animated.View style={[{ alignItems: "center", gap: 6 }, { transform: [{ scale: textScale }], opacity: textOp }]}>
+        <Text style={{ color: "rgba(200,150,255,0.9)", fontSize: 13, fontWeight: "700", letterSpacing: 3 }}>보스 스킬</Text>
+        <Text style={{ color: "#FFFFFF", fontSize: 48, fontWeight: "900", letterSpacing: 5 }}>천  벌</Text>
+        <Text style={{ color: "rgba(200,150,255,0.95)", fontSize: 13, fontWeight: "700" }}>전체 최대 HP의 1/3 데미지!</Text>
+      </Animated.View>
+      {/* Lightning emojis */}
+      <Animated.Text style={{ position: "absolute", fontSize: 72, left: W * 0.04, top: H * 0.25, opacity: flashOp }}>⚡</Animated.Text>
+      <Animated.Text style={{ position: "absolute", fontSize: 72, right: W * 0.04, top: H * 0.25, opacity: flashOp }}>⚡</Animated.Text>
+    </Animated.View>
+  );
+}
 
 // ─── 천지개벽 overlay ─────────────────────────────────────────────────────────
 
@@ -116,7 +231,7 @@ function DamageFloats() {
 function GameUI() {
   const insets  = useSafeAreaInsets();
   const { dungeonId, returnTileId } = useLocalSearchParams<{ dungeonId?: string; returnTileId?: string }>();
-  const { allies, boss, isFever, bossSkillEffect, combatHits } = useGame();
+  const { allies, boss, isFever, bossSkillEffect, combatHits, isPuzzleLocked } = useGame();
 
   const shakeX         = useRef(new Animated.Value(0)).current;
   const shakeY         = useRef(new Animated.Value(0)).current;
@@ -225,10 +340,22 @@ function GameUI() {
         />
       </View>
 
+      {/* Puzzle lock dim overlay — during 천벌 */}
+      {isPuzzleLocked && (
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(30,0,60,0.45)", zIndex: 80, pointerEvents: "none" as any }]}
+        />
+      )}
+
       <AttackProjectileOverlay />
       <CombatEffectsOverlay />
       <FeverEffect />
       <TenjikaibakuOverlay visible={bossSkillEffect === "tenjikaibaku"} />
+      <ShuffleOverlay visible={bossSkillEffect === "shuffle"} />
+      <CheonbeolOverlay
+        visible={bossSkillEffect === "cheonbeol_charge" || bossSkillEffect === "cheonbeol"}
+        stage={bossSkillEffect}
+      />
       {(bossDead || allDead) && (
         <View style={styles.endOverlay}>
           <Text style={[styles.endTitle, { color: bossDead ? "#F59E0B" : "#EF4444" }]}>

@@ -96,7 +96,7 @@ export function playClear(chain: number) {
   });
 }
 
-const EL_FREQS: Record<string, number> = { fire: 880, water: 523, heal: 659, light: 1047, wind: 784 };
+const EL_FREQS: Record<string, number> = { fire: 880, water: 523, heal: 659, light: 1047, wind: 784, dark: 220 };
 
 export function playAllyAttack(element: string) {
   const c = ac(); if (!c) return;

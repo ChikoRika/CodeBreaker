@@ -15,6 +15,7 @@ const EL_COLORS: Record<Element, string> = {
   heal:  "#00DD66",
   light: "#FFD700",
   wind:  "#CC44FF",
+  dark:  "#7B00FF",
 };
 
 type BeamData = {

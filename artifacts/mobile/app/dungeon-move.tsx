@@ -34,14 +34,12 @@ interface TileInfo {
 
 // ─── Tile sizing ──────────────────────────────────────────────────────────────
 
-const TILE_W   = 150;
-const TILE_H   = 150;
+const TILE_W   = 120;
+const TILE_H   = 120;
 const TILE_GAP = 14;
 const UNIT     = TILE_W + TILE_GAP;
-const COLS     = 6;
-const ROWS     = 8;
-const MAIN     = COLS * ROWS; // 48
-const MAP_COLS_DATA = COLS + 1; // 7 (branch at col 6)
+const MAP_COLS = 5;
+const MAP_ROWS = 12;
 
 const TILE_COLORS: Record<TileType, { bg: string; border: string; icon: string; label: string }> = {
   start:  { bg: "#D1FAE5", border: "#10B981", icon: "🏁", label: "START" },
@@ -50,7 +48,23 @@ const TILE_COLORS: Record<TileType, { bg: string; border: string; icon: string; 
   boss:   { bg: "#F5F3FF", border: "#A855F7", icon: "👹", label: "BOSS" },
 };
 
-// ─── Map generation ───────────────────────────────────────────────────────────
+// ─── Board-game map — 15 tiles, 3 fork points ─────────────────────────────────
+//
+// Layout (col=x, row=y; y=0 top, y=11 bottom):
+//
+//        col:  1    2    3
+//  row 0:           [14] BOSS
+//  row 1:           [13]
+//  row 2:      [11] [12]        ← fork 3 branches
+//  row 3:           [10] FORK3
+//  row 4:           [ 9]
+//  row 5:      [ 7] [ 8]        ← fork 2 branches
+//  row 6:           [ 6] FORK2
+//  row 7:           [ 5]
+//  row 8:      [ 3] [ 4]        ← fork 1 branches
+//  row 9:           [ 2] FORK1
+//  row10:           [ 1]
+//  row11:           [ 0] START
 
 function seededRand(seed: number) {
   let s = seed;
@@ -58,63 +72,25 @@ function seededRand(seed: number) {
 }
 
 function generateDungeonMap(seed: number): TileInfo[] {
-  const rand  = seededRand(seed);
-  const tiles: TileInfo[] = [];
-
-  const tileType = (i: number): TileType => {
-    if (i === 0)        return "start";
-    if (i === MAIN - 1) return "boss";
-    return rand() < 0.28 ? "battle" : "normal";
-  };
-
-  // Main snake path
-  for (let i = 0; i < MAIN; i++) {
-    const row = Math.floor(i / COLS);
-    const pos = i % COLS;
-    const col = row % 2 === 0 ? pos : COLS - 1 - pos;
-    tiles.push({
-      id: i, type: tileType(i), col, row,
-      nextIds: i < MAIN - 1 ? [i + 1] : [],
-    });
-  }
-
-  // Branch 1 (col 6, row 0–3)
-  for (let b = 0; b < 4; b++) {
-    tiles.push({
-      id: MAIN + b,
-      type: rand() < 0.4 ? "battle" : "normal",
-      col: 6, row: b,
-      nextIds: b < 3 ? [MAIN + b + 1] : [18],
-    });
-  }
-  tiles[5].nextIds.push(MAIN);
-
-  // Branch 2 (col 6, row 4–7)
-  for (let b = 0; b < 4; b++) {
-    tiles.push({
-      id: MAIN + 4 + b,
-      type: rand() < 0.4 ? "battle" : "normal",
-      col: 6, row: b + 4,
-      nextIds: b < 3 ? [MAIN + 4 + b + 1] : [42],
-    });
-  }
-  tiles[29].nextIds.push(MAIN + 4);
-
-  return tiles;
-}
-
-// ─── Build 2D mapData from tiles ─────────────────────────────────────────────
-// mapData[row][col] = 1 → 이동 가능한 타일, 0 → 빈 공간
-
-function buildMapData(tiles: TileInfo[]): number[][] {
-  const data: number[][] = Array.from(
-    { length: ROWS },
-    () => Array(MAP_COLS_DATA).fill(0)
-  );
-  tiles.forEach(t => {
-    if (t.row < ROWS && t.col < MAP_COLS_DATA) data[t.row][t.col] = 1;
-  });
-  return data;
+  const rand = seededRand(seed);
+  const bt = (): TileType => rand() < 0.6 ? "battle" : "normal";
+  return [
+    { id:  0, type: "start",  col: 2, row: 11, nextIds: [1]     },
+    { id:  1, type: "normal", col: 2, row: 10, nextIds: [2]     },
+    { id:  2, type: "normal", col: 2, row:  9, nextIds: [3, 4]  }, // FORK 1
+    { id:  3, type: bt(),     col: 1, row:  8, nextIds: [5]     }, // L
+    { id:  4, type: bt(),     col: 3, row:  8, nextIds: [5]     }, // R
+    { id:  5, type: "normal", col: 2, row:  7, nextIds: [6]     },
+    { id:  6, type: "normal", col: 2, row:  6, nextIds: [7, 8]  }, // FORK 2
+    { id:  7, type: bt(),     col: 1, row:  5, nextIds: [9]     }, // L
+    { id:  8, type: bt(),     col: 3, row:  5, nextIds: [9]     }, // R
+    { id:  9, type: "normal", col: 2, row:  4, nextIds: [10]    },
+    { id: 10, type: "normal", col: 2, row:  3, nextIds: [11,12] }, // FORK 3
+    { id: 11, type: bt(),     col: 1, row:  2, nextIds: [13]    }, // L
+    { id: 12, type: bt(),     col: 3, row:  2, nextIds: [13]    }, // R
+    { id: 13, type: "normal", col: 2, row:  1, nextIds: [14]    },
+    { id: 14, type: "boss",   col: 2, row:  0, nextIds: []      },
+  ];
 }
 
 function tileCenter(tile: TileInfo) {
@@ -124,8 +100,8 @@ function tileCenter(tile: TileInfo) {
   };
 }
 
-const MAP_W = MAP_COLS_DATA * UNIT;
-const MAP_H = ROWS * UNIT;
+const MAP_W = MAP_COLS * UNIT;
+const MAP_H = MAP_ROWS * UNIT;
 
 // ─── Arrow direction between two points ───────────────────────────────────────
 
@@ -146,108 +122,105 @@ function arrowhead(ax: number, ay: number, bx: number, by: number) {
 
 // ─── TileMap (SVG) ────────────────────────────────────────────────────────────
 
+// Fork tile IDs (for visual marking)
+const FORK_IDS = new Set([2, 6, 10]);
+
 function TileMap({
-  tiles, mapData, playerTileId, visitedIds,
+  tiles, playerTileId, visitedIds,
 }: {
   tiles: TileInfo[];
-  mapData: number[][];
   playerTileId: number;
   visitedIds: Set<number>;
 }) {
   const tileById: Record<number, TileInfo> = {};
   tiles.forEach((t) => (tileById[t.id] = t));
 
-  // Build a quick lookup: "row,col" → TileInfo
-  const tileAtPos: Record<string, TileInfo> = {};
-  tiles.forEach((t) => (tileAtPos[`${t.row},${t.col}`] = t));
-
   return (
     <Svg width={MAP_W} height={MAP_H}>
-      {/* Background */}
-      <Rect x={0} y={0} width={MAP_W} height={MAP_H} fill="#FAFBFF" />
+      {/* Gradient background */}
+      <Rect x={0} y={0} width={MAP_W} height={MAP_H} fill="#F0F4FF" />
 
-      {/* Subtle grid — only in tile-occupied rows/cols */}
-      {Array.from({ length: ROWS + 1 }, (_, r) => (
-        <Line key={`hg${r}`} x1={0} y1={r * UNIT} x2={MAP_W} y2={r * UNIT} stroke="#E2E8F0" strokeWidth={0.8} />
-      ))}
-      {Array.from({ length: MAP_COLS_DATA + 1 }, (_, c) => (
-        <Line key={`vg${c}`} x1={c * UNIT} y1={0} x2={c * UNIT} y2={MAP_H} stroke="#E2E8F0" strokeWidth={0.8} />
-      ))}
-
-      {/* Connection lines — only between tiles in mapData */}
+      {/* Path connections */}
       {tiles.map((tile) =>
         tile.nextIds.map((nid) => {
-          const b   = tileById[nid];
+          const b = tileById[nid];
           if (!b) return null;
           const a   = tileCenter(tile);
           const bC  = tileCenter(b);
-          const isBranch  = tile.id >= MAIN || nid >= MAIN;
-          const lineColor = isBranch ? "#A855F7" : "#93C5FD";
-          const arrow     = arrowhead(a.x, a.y, bC.x, bC.y);
+          const isFork   = tile.nextIds.length > 1;
+          const lineColor = isFork ? "#A855F7" : "#60A5FA";
+          const shadowCol = isFork ? "#E9D5FF" : "#DBEAFE";
+          const arrow = arrowhead(a.x, a.y, bC.x, bC.y);
           return (
             <React.Fragment key={`conn-${tile.id}-${nid}`}>
-              <Line x1={a.x} y1={a.y} x2={bC.x} y2={bC.y} stroke={isBranch ? "#E9D5FF" : "#DBEAFE"} strokeWidth={12} strokeLinecap="round" />
-              <Line x1={a.x} y1={a.y} x2={bC.x} y2={bC.y} stroke={lineColor} strokeWidth={4} strokeLinecap="round" />
+              <Line x1={a.x} y1={a.y} x2={bC.x} y2={bC.y} stroke={shadowCol} strokeWidth={14} strokeLinecap="round" />
+              <Line x1={a.x} y1={a.y} x2={bC.x} y2={bC.y} stroke={lineColor} strokeWidth={5} strokeLinecap="round" strokeDasharray={isFork ? "10 6" : undefined} />
               {arrow && <Polygon points={arrow.points} fill={lineColor} />}
             </React.Fragment>
           );
         })
       )}
 
-      {/* Tiles — only where mapData[row][col] === 1 */}
-      {Array.from({ length: ROWS }, (_, row) =>
-        Array.from({ length: MAP_COLS_DATA }, (_, col) => {
-          if (!mapData[row]?.[col]) return null;
-          const tile = tileAtPos[`${row},${col}`];
-          if (!tile) return null;
+      {/* Tiles */}
+      {tiles.map((tile) => {
+        const c        = TILE_COLORS[tile.type];
+        const cx       = tile.col * UNIT + TILE_W / 2;
+        const cy       = tile.row * UNIT + TILE_H / 2;
+        const x        = tile.col * UNIT;
+        const y        = tile.row * UNIT;
+        const isPlayer = tile.id === playerTileId;
+        const visited  = visitedIds.has(tile.id);
+        const isFork   = FORK_IDS.has(tile.id);
+        const r        = 16;
 
-          const c        = TILE_COLORS[tile.type];
-          const cx       = col * UNIT + TILE_W / 2;
-          const cy       = row * UNIT + TILE_H / 2;
-          const x        = col * UNIT;
-          const y        = row * UNIT;
-          const isPlayer = tile.id === playerTileId;
-          const visited  = visitedIds.has(tile.id);
-          const r        = 18;
-
-          return (
-            <React.Fragment key={`tile-${tile.id}`}>
-              {/* Drop shadow */}
-              <Rect x={x + 3} y={y + 4} width={TILE_W} height={TILE_H} rx={r} fill="#00000010" />
-              {/* Tile face */}
-              <Rect
-                x={x} y={y} width={TILE_W} height={TILE_H} rx={r}
-                fill={visited || tile.id === 0 ? c.bg : "#F1F5F9"}
-                stroke={isPlayer ? "#FBBF24" : c.border}
-                strokeWidth={isPlayer ? 5 : 2.5}
-              />
-              {/* Player glow halo */}
-              {isPlayer && (
-                <Rect x={x - 5} y={y - 5} width={TILE_W + 10} height={TILE_H + 10} rx={r + 5}
-                  fill="none" stroke="#FBBF24" strokeWidth={2} opacity={0.5} />
-              )}
-              {/* Tile number */}
-              <SvgText x={cx} y={y + 24} textAnchor="middle" fontSize={13} fontWeight="600" fill={visited ? "#94A3B8" : "#CBD5E1"}>
-                {`#${tile.id + 1}`}
+        return (
+          <React.Fragment key={`tile-${tile.id}`}>
+            {/* Shadow */}
+            <Rect x={x + 3} y={y + 5} width={TILE_W} height={TILE_H} rx={r} fill="#00000018" />
+            {/* Tile */}
+            <Rect
+              x={x} y={y} width={TILE_W} height={TILE_H} rx={r}
+              fill={visited || tile.id === 0 ? c.bg : "#FFFFFF"}
+              stroke={isPlayer ? "#FBBF24" : isFork ? "#A855F7" : c.border}
+              strokeWidth={isPlayer ? 5 : isFork ? 3.5 : 2}
+            />
+            {/* Fork glow */}
+            {isFork && !isPlayer && (
+              <Rect x={x - 4} y={y - 4} width={TILE_W + 8} height={TILE_H + 8} rx={r + 4}
+                fill="none" stroke="#C084FC" strokeWidth={1.5} opacity={0.5} />
+            )}
+            {/* Player halo */}
+            {isPlayer && (
+              <Rect x={x - 6} y={y - 6} width={TILE_W + 12} height={TILE_H + 12} rx={r + 6}
+                fill="none" stroke="#FBBF24" strokeWidth={2.5} opacity={0.6} />
+            )}
+            {/* Number */}
+            <SvgText x={cx} y={y + 20} textAnchor="middle" fontSize={11} fontWeight="600" fill={visited ? "#94A3B8" : "#CBD5E1"}>
+              {`#${tile.id + 1}`}
+            </SvgText>
+            {/* Fork badge */}
+            {isFork && (
+              <SvgText x={cx} y={y + TILE_H - 14} textAnchor="middle" fontSize={9} fontWeight="800" fill="#A855F7">
+                갈림길
               </SvgText>
-              {/* Icon */}
-              {visited || tile.id === 0 || isPlayer ? (
-                <SvgText x={cx} y={cy + 8} textAnchor="middle" fontSize={46}>
-                  {tile.type === "start" ? "🏁" : tile.type === "boss" ? "👹" : tile.type === "battle" ? "⚔️" : ""}
-                </SvgText>
-              ) : (
-                <SvgText x={cx} y={cy + 16} textAnchor="middle" fontSize={46} fontWeight="900" fill="#CBD5E1">{"?"}</SvgText>
-              )}
-              {/* Label */}
-              {(visited || tile.id === 0) && c.label !== "" && (
-                <SvgText x={cx} y={y + TILE_H - 16} textAnchor="middle" fontSize={12} fontWeight="800" fill={c.border}>
-                  {c.label}
-                </SvgText>
-              )}
-            </React.Fragment>
-          );
-        })
-      )}
+            )}
+            {/* Icon */}
+            {visited || tile.id === 0 || isPlayer ? (
+              <SvgText x={cx} y={cy + 10} textAnchor="middle" fontSize={isFork ? 28 : 38}>
+                {tile.type === "start" ? "🏁" : tile.type === "boss" ? "👹" : tile.type === "battle" ? "⚔️" : isFork ? "🔀" : ""}
+              </SvgText>
+            ) : (
+              <SvgText x={cx} y={cy + 14} textAnchor="middle" fontSize={38} fontWeight="900" fill="#CBD5E1">{"?"}</SvgText>
+            )}
+            {/* Label */}
+            {(visited || tile.id === 0) && c.label !== "" && (
+              <SvgText x={cx} y={y + TILE_H - 30} textAnchor="middle" fontSize={11} fontWeight="800" fill={c.border}>
+                {c.label}
+              </SvgText>
+            )}
+          </React.Fragment>
+        );
+      })}
 
       {/* Player token */}
       {(() => {
@@ -257,10 +230,10 @@ function TileMap({
         const cy = pt.row * UNIT + TILE_H / 2;
         return (
           <>
-            <Circle cx={cx} cy={cy} r={20} fill="#FEF9C3" opacity={0.7} />
-            <Circle cx={cx} cy={cy} r={13} fill="#FBBF24" />
-            <Circle cx={cx} cy={cy} r={6}  fill="#1A2A4A" />
-            <Circle cx={cx - 3} cy={cy - 3} r={2.5} fill="#FFFFFF" opacity={0.6} />
+            <Circle cx={cx} cy={cy} r={18} fill="#FEF9C3" opacity={0.7} />
+            <Circle cx={cx} cy={cy} r={11} fill="#FBBF24" />
+            <Circle cx={cx} cy={cy} r={5}  fill="#1A2A4A" />
+            <Circle cx={cx - 2.5} cy={cy - 2.5} r={2} fill="#FFFFFF" opacity={0.65} />
           </>
         );
       })()}
@@ -322,7 +295,7 @@ const diceStyles = StyleSheet.create({
 
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 1.5;
-const INIT_ZOOM = 0.52;
+const INIT_ZOOM = 0.68;
 
 // How much margin from the left/top edge when centering player
 const EDGE_MARGIN_X = TILE_W * 0.35;
@@ -336,7 +309,6 @@ function DungeonMoveScreenInner() {
   const botPad    = Platform.OS === "web" ? 24 : insets.bottom;
 
   const tiles    = useMemo(() => generateDungeonMap(dungeonId * 42 + 7), [dungeonId]);
-  const mapData  = useMemo(() => buildMapData(tiles), [tiles]);
   const tileById = useMemo(() => {
     const m: Record<number, TileInfo> = {};
     tiles.forEach((t) => (m[t.id] = t));
@@ -379,13 +351,15 @@ function DungeonMoveScreenInner() {
     return () => { panX.removeListener(idX); panY.removeListener(idY); };
   }, []);
 
+  // Map viewport: screen minus header + safe insets (~54px) and bottom panel (~150px)
+  const mapViewH = Math.max(300, SH - topPad - 54 - 150 - botPad);
+  const mapViewW = Math.min(SW, 420); // conservative mobile width
+
   const clampPan = (x: number, y: number, z: number) => {
     const mapW  = MAP_W * z;
     const mapH  = MAP_H * z;
-    const viewW = SW;
-    const viewH = SH * 0.52;
-    const minX  = Math.min(0, viewW - mapW);
-    const minY  = Math.min(0, viewH - mapH);
+    const minX  = Math.min(0, mapViewW - mapW);
+    const minY  = Math.min(0, mapViewH - mapH);
     return {
       x: Math.max(minX, Math.min(0, x)),
       y: Math.max(minY, Math.min(0, y)),
@@ -425,16 +399,16 @@ function DungeonMoveScreenInner() {
     });
   };
 
-  // ─── Center on player — tile appears near top-left of viewport ─────────────
+  // ─── Center on player — tile appears in center of viewport ─────────────────
 
   const centerOnPlayer = useCallback((tileId: number, z: number = zoomRef.current) => {
     const tile = tileById[tileId];
     if (!tile) return;
-    const tx = tile.col * UNIT;
-    const ty = tile.row * UNIT;
-    // Place tile near top-left with small margin
-    const targetX = EDGE_MARGIN_X - tx * z;
-    const targetY = EDGE_MARGIN_Y - ty * z;
+    const tileCx = (tile.col * UNIT + TILE_W / 2) * z;
+    const tileCy = (tile.row * UNIT + TILE_H / 2) * z;
+    // Center tile in viewport
+    const targetX = mapViewW / 2 - tileCx;
+    const targetY = mapViewH / 2 - tileCy;
     const { x, y } = clampPan(targetX, targetY, z);
     Animated.parallel([
       Animated.spring(panX, { toValue: x, speed: 20, bounciness: 2, useNativeDriver: false }),
@@ -442,10 +416,25 @@ function DungeonMoveScreenInner() {
     ]).start();
   }, [tileById]);
 
-  // Center on player on mount
+  // Set initial camera position directly (no animation) on mount
   useEffect(() => {
-    setTimeout(() => centerOnPlayer(initTileId, INIT_ZOOM), 120);
-  }, []);
+    const tile = tileById[initTileId];
+    if (!tile) return;
+    const tileCx = (tile.col * UNIT + TILE_W / 2) * INIT_ZOOM;
+    const tileCy = (tile.row * UNIT + TILE_H / 2) * INIT_ZOOM;
+    const mapH   = MAP_H * INIT_ZOOM;
+    const mapW   = MAP_W * INIT_ZOOM;
+    const vW     = mapViewW;
+    const vH     = mapViewH;
+    const minX   = Math.min(0, vW - mapW);
+    const minY   = Math.min(0, vH - mapH);
+    const tx     = Math.max(minX, Math.min(0, vW / 2 - tileCx));
+    const ty     = Math.max(minY, Math.min(0, vH / 2 - tileCy));
+    panX.setValue(tx);
+    panY.setValue(ty);
+    panXValue.current = tx;
+    panYValue.current = ty;
+  }, [tileById]);
 
   // ─── Movement logic ─────────────────────────────────────────────────────────
 
@@ -586,7 +575,6 @@ function DungeonMoveScreenInner() {
         } as any}>
           <TileMap
             tiles={tiles}
-            mapData={mapData}
             playerTileId={playerTileId}
             visitedIds={visitedIds}
           />

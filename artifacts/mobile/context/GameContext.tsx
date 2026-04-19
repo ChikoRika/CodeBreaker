@@ -10,7 +10,7 @@ import React, {
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type BlockColor = "red" | "blue" | "green" | "yellow" | "purple";
-export type Element    = "fire" | "water" | "heal" | "light" | "wind";
+export type Element    = "fire" | "water" | "heal" | "light" | "wind" | "dark";
 export type SkillType  = "active" | "passive" | "leader";
 
 export const COLOR_ELEMENT: Record<BlockColor, Element> = {
@@ -90,7 +90,7 @@ export type BlockBreakEvent = {
 };
 
 export type BossAnimState   = "idle" | "hit" | "attack";
-export type BossSkillEffect = "none" | "tenjikaibaku";
+export type BossSkillEffect = "none" | "tenjikaibaku" | "cheonbeol_charge" | "cheonbeol" | "shuffle";
 
 export const GRID_COLS        = 6;
 export const GRID_ROWS        = 5;
@@ -210,6 +210,7 @@ export type GameContextType = {
   combatHits:       CombatHit[];
   blockBreakEvent:  BlockBreakEvent | null;
   allySkillGauges:  number[];
+  isPuzzleLocked:   boolean;
   startLink:        (row: number, col: number) => void;
   extendLink:       (row: number, col: number) => void;
   endLink:          () => void;
@@ -223,8 +224,14 @@ export type GameContextType = {
 const COLORS: BlockColor[] = ["red", "blue", "green", "yellow", "purple"];
 const FEVER_COL_COLORS: BlockColor[] = ["red", "red", "blue", "blue", "yellow", "yellow"];
 
+// #4: Heal(green) blocks appear less often — 10% chance vs 22.5% for each other color
 function randomColor(): BlockColor {
-  return COLORS[Math.floor(Math.random() * COLORS.length)];
+  const r = Math.random();
+  if (r < 0.10) return "green";   // 10% heal
+  if (r < 0.35) return "red";     // 25% fire
+  if (r < 0.60) return "blue";    // 25% water
+  if (r < 0.80) return "yellow";  // 20% light
+  return "purple";                 // 20% wind
 }
 
 function makeBlock(feverFill?: boolean, col?: number): Block {
@@ -238,19 +245,58 @@ function makeGrid(): Cell[][] {
   );
 }
 
+// #5: Multiple fever grid patterns — randomly selected
 function makeFeverGrid(): Cell[][] {
-  const pairs: [BlockColor, BlockColor][] = [
-    ["red", "blue"], ["yellow", "red"], ["blue", "yellow"],
-    ["red", "blue"], ["yellow", "red"],
+  const mk = (c: BlockColor): Block => ({ level: 2, color: c, isBomb: false });
+  const patterns: (() => Cell[][])[] = [
+    // Pattern 1: Left half / right half split
+    () => {
+      const pairs: [BlockColor, BlockColor][] = [
+        ["red","blue"],["yellow","red"],["blue","yellow"],["red","blue"],["yellow","red"],
+      ];
+      return pairs.map(([c1,c2]) => [mk(c1),mk(c1),mk(c1),mk(c2),mk(c2),mk(c2)]);
+    },
+    // Pattern 2: Alternating columns
+    () => {
+      const cols: BlockColor[] = ["red","yellow","purple","blue","red","yellow"];
+      return Array.from({ length: GRID_ROWS }, () => cols.map(mk));
+    },
+    // Pattern 3: Row stripes
+    () => {
+      const rows: BlockColor[] = ["red","blue","yellow","red","purple"];
+      return rows.map((c) => Array.from({ length: GRID_COLS }, () => mk(c)));
+    },
+    // Pattern 4: Checker 2×2 blocks
+    () => Array.from({ length: GRID_ROWS }, (_, r) =>
+      Array.from({ length: GRID_COLS }, (__, c) => {
+        const tile = Math.floor(r / 2) * 3 + Math.floor(c / 2);
+        const colors: BlockColor[] = ["red","blue","yellow","red","blue","yellow"];
+        return mk(colors[tile % colors.length]);
+      })
+    ),
+    // Pattern 5: Diagonal stripes
+    () => Array.from({ length: GRID_ROWS }, (_, r) =>
+      Array.from({ length: GRID_COLS }, (__, c) => {
+        const diag = (r + c) % 3;
+        return mk(diag === 0 ? "red" : diag === 1 ? "yellow" : "purple");
+      })
+    ),
   ];
-  return pairs.map(([c1, c2]) => [
-    { level: 2, color: c1, isBomb: false },
-    { level: 2, color: c1, isBomb: false },
-    { level: 2, color: c1, isBomb: false },
-    { level: 2, color: c2, isBomb: false },
-    { level: 2, color: c2, isBomb: false },
-    { level: 2, color: c2, isBomb: false },
-  ]);
+  return patterns[Math.floor(Math.random() * patterns.length)]();
+}
+
+// #3-1: Shuffle grid cells in place
+function shuffleGrid(grid: Cell[][]): Cell[][] {
+  const flat: Cell[] = grid.flat();
+  for (let i = flat.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [flat[i], flat[j]] = [flat[j], flat[i]];
+  }
+  const newGrid: Cell[][] = [];
+  for (let r = 0; r < GRID_ROWS; r++) {
+    newGrid.push(flat.slice(r * GRID_COLS, (r + 1) * GRID_COLS));
+  }
+  return newGrid;
 }
 
 function applyGravityAndFill(grid: Cell[][], feverActive: boolean): Cell[][] {
@@ -320,7 +366,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [combatHits,       setCombatHits]       = useState<CombatHit[]>([]);
   const [blockBreakEvent,  setBlockBreakEvent]  = useState<BlockBreakEvent | null>(null);
   const [allySkillGauges,  setAllySkillGauges]  = useState<number[]>([0, 0, 0]);
+  const [isPuzzleLocked,   setIsPuzzleLocked]   = useState(false);
   const combatHitCounter = useRef(0);
+  const isPuzzleLockedRef = useRef(false);
 
   // Synchronous refs
   const gridRef             = useRef(grid);
@@ -369,7 +417,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const startFeverTimer = useCallback(() => {
     stopFeverTimer();
     feverIntervalRef.current = setInterval(() => {
-      feverTimerMsRef.current -= 200; // 2× faster drain than before
+      feverTimerMsRef.current -= 100; // drain 1000ms/s → 5000ms = 5 seconds
       if (feverTimerMsRef.current <= 0) {
         feverTimerMsRef.current = 0;
         stopFeverTimer();
@@ -412,9 +460,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setCombatHits((p) => [...p.slice(-9), hit]);
   }, []);
 
-  // ─── Rage increase (called once per attack stroke) ───────────────────────
+  // ─── Rage increase — new boss skill system ───────────────────────────────
 
   const increaseRage = useCallback(() => {
+    if (isPuzzleLockedRef.current) return;
     const b        = bossRef.current;
     const a        = alliesRef.current;
     const lostFrac = (b.maxHp - b.hp) / b.maxHp;
@@ -426,50 +475,83 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const rawRage  = prevRage + inc;
 
     if (rawRage >= b.maxRage) {
+      // #3-2: 천벌 — 1/3 of each ally's maxHp damage (AoE)
+      isPuzzleLockedRef.current = true;
+      setIsPuzzleLocked(true);
       setBossAnim("attack");
-      setBossSkillEffect("tenjikaibaku");
-      const dmg = 10000;
-      const hit = a.map((al) => ({ ...al, hp: Math.max(0, al.hp - dmg) }));
-      syncAllies(hit);
-      addFloat(dmg, "damage");
-      a.forEach((al, i) => {
-        setTimeout(() => addCombatHit("fire", dmg, "ally", i, true), i * 120);
-      });
-      syncBoss({ ...b, rage: 0 });
+      setBossSkillEffect("cheonbeol_charge");
+
       setTimeout(() => {
-        setBossSkillEffect("none");
-        setBossAnim("idle");
-      }, 2600);
+        setBossSkillEffect("cheonbeol");
+        const hit = a.map((al) => ({ ...al, hp: Math.max(0, al.hp - Math.floor(al.maxHp / 3)) }));
+        syncAllies(hit);
+        a.forEach((al, i) => {
+          setTimeout(() => addCombatHit("dark", Math.floor(al.maxHp / 3), "ally", i, true), i * 200);
+        });
+        syncBoss({ ...b, rage: 0 });
+
+        setTimeout(() => {
+          setBossSkillEffect("none");
+          setBossAnim("idle");
+          isPuzzleLockedRef.current = false;
+          setIsPuzzleLocked(false);
+        }, 2400);
+      }, 1400);
     } else {
-      const prevMs = Math.floor(prevRage / 100);
-      const newMs  = Math.floor(rawRage  / 100);
-      if (newMs > prevMs) {
-        const alive = a.filter((al) => al.hp > 0);
-        if (alive.length > 0) {
-          const target    = alive[Math.floor(Math.random() * alive.length)];
-          const targetIdx = a.findIndex((al) => al.id === target.id);
-          syncAllies(a.map((al) =>
-            al.id === target.id ? { ...al, hp: Math.max(0, al.hp - b.atk) } : al
-          ));
-          addFloat(b.atk, "damage");
-          addCombatHit("fire", b.atk, "ally", targetIdx, false);
-          setBossAnim("attack");
-          setTimeout(() => setBossAnim("idle"), 450);
+      // #3-1: Shuffle at every 20% milestone (200, 400, 600, 800)
+      const prevStep = Math.floor(prevRage / 200);
+      const newStep  = Math.floor(rawRage  / 200);
+      if (newStep > prevStep) {
+        const shuffled = shuffleGrid(gridRef.current);
+        syncGrid(shuffled);
+        setBossSkillEffect("shuffle");
+        setTimeout(() => setBossSkillEffect("none"), 900);
+      } else {
+        // Normal attack every 100 rage
+        const prevMs = Math.floor(prevRage / 100);
+        const newMs  = Math.floor(rawRage  / 100);
+        if (newMs > prevMs) {
+          const alive = a.filter((al) => al.hp > 0);
+          if (alive.length > 0) {
+            const target    = alive[Math.floor(Math.random() * alive.length)];
+            const targetIdx = a.findIndex((al) => al.id === target.id);
+            syncAllies(a.map((al) =>
+              al.id === target.id ? { ...al, hp: Math.max(0, al.hp - b.atk) } : al
+            ));
+            addFloat(b.atk, "damage");
+            addCombatHit("fire", b.atk, "ally", targetIdx, false);
+            setBossAnim("attack");
+            setTimeout(() => setBossAnim("idle"), 450);
+          }
         }
       }
       syncBoss({ ...b, rage: rawRage });
     }
   }, [addFloat, addCombatHit]);
 
-  // ─── Boss HP damage ───────────────────────────────────────────────────────
+  // ─── Boss HP damage — #1 allyIdx passthrough + #3-3 counter-attack ──────
 
-  const damageBoss = useCallback((dmg: number, element: Element) => {
+  const damageBoss = useCallback((dmg: number, element: Element, srcAllyIdx?: number) => {
     if (dmg <= 0) return;
     addAttackEvent(element, dmg);
-    addCombatHit(element, dmg, "boss", undefined, dmg > 8000);
+    addCombatHit(element, dmg, "boss", srcAllyIdx, dmg > 8000);
     setBossAnim("hit");
     setTimeout(() => setBossAnim("idle"), 450);
     syncBoss({ ...bossRef.current, hp: Math.max(0, bossRef.current.hp - dmg) });
+
+    // #3-3: Counter-attack passive — boss fires rainbow lightning back
+    if (srcAllyIdx !== undefined && alliesRef.current[srcAllyIdx]?.hp > 0) {
+      const ctrDmg = Math.floor(alliesRef.current[srcAllyIdx].maxHp * 0.04);
+      setTimeout(() => {
+        const al = alliesRef.current;
+        if (al[srcAllyIdx]?.hp > 0) {
+          addCombatHit("dark", ctrDmg, "ally", srcAllyIdx, false);
+          syncAllies(al.map((a, i) =>
+            i === srcAllyIdx ? { ...a, hp: Math.max(0, a.hp - ctrDmg) } : a
+          ));
+        }
+      }, 480);
+    }
   }, [addAttackEvent, addCombatHit]);
 
   // ─── Heal all allies ─────────────────────────────────────────────────────
@@ -566,7 +648,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     // 피버 중 콤보 계수 (콤보 1개당 +20% 데미지/힐 강화)
     const comboMult = isFeverRef.current && comboCountRef.current > 0
-      ? 1 + comboCountRef.current * 0.20
+      ? 1 + comboCountRef.current * 0.30  // #10: enhanced combo — 30% per stack
       : 1;
 
     if (element === "heal") {
@@ -583,18 +665,23 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setAllySkillGauges([...newGauges]);
 
     } else if (element === "light") {
-      // Yellow: ALL allies attack + combo
-      alliesRef.current.forEach((ally) => {
+      // #1: Yellow: ALL allies attack — pass each ally's index so projectiles fire from each
+      alliesRef.current.forEach((ally, allyIdx) => {
         if (ally.hp > 0) {
           const coeff = blockCount * levelMult;
-          damageBoss(Math.floor(calcDamage(ally.atk, coeff, bossRef.current.def) * comboMult), ally.element);
+          damageBoss(
+            Math.floor(calcDamage(ally.atk, coeff, bossRef.current.def) * comboMult),
+            ally.element,
+            allyIdx,  // #1 fix: pass allyIdx for each ally
+          );
         }
       });
       isAttackStroke = true;
 
     } else {
       // Red (fire) or Purple (wind): current ally attacks + combo
-      const ally = alliesRef.current[currentAllyIdxRef.current];
+      const curIdx = currentAllyIdxRef.current;
+      const ally   = alliesRef.current[curIdx];
       if (ally && ally.hp > 0) {
         let coeff: number;
         if (color === "purple") {
@@ -606,7 +693,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           // Red: 2 per block
           coeff = blockCount * 2 * levelMult;
         }
-        damageBoss(Math.floor(calcDamage(ally.atk, coeff, bossRef.current.def) * comboMult), ally.element);
+        damageBoss(
+          Math.floor(calcDamage(ally.atk, coeff, bossRef.current.def) * comboMult),
+          ally.element,
+          curIdx,  // pass current ally index
+        );
       }
       isAttackStroke = true;
     }
@@ -751,7 +842,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     damageFloats, comboCount,
     feverGauge, isFever, feverSecsLeft, feverTimerPct,
     attackEvents, combatHits, blockBreakEvent,
-    allySkillGauges,
+    allySkillGauges, isPuzzleLocked,
     startLink, extendLink, endLink, handleBombTap, useAllySkill, resetGame,
   };
 

@@ -358,8 +358,10 @@ export default function PuzzleGrid({ onAttack }: {
   const {
     grid, linkPath, feverGauge, isFever, feverSecsLeft, feverTimerPct,
     startLink, extendLink, endLink, handleBombTap, attackEvents, blockBreakEvent,
-    combatHits,
+    combatHits, isPuzzleLocked,
   } = useGame();
+  const isPuzzleLockedRef = useRef(isPuzzleLocked);
+  useEffect(() => { isPuzzleLockedRef.current = isPuzzleLocked; }, [isPuzzleLocked]);
 
   // Ally hit flash
   const allyFlashOp  = useRef(new Animated.Value(0)).current;
@@ -448,12 +450,13 @@ export default function PuzzleGrid({ onAttack }: {
 
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder:        () => true,
-      onStartShouldSetPanResponderCapture: () => true,
-      onMoveShouldSetPanResponder:         () => true,
-      onMoveShouldSetPanResponderCapture:  () => true,
+      onStartShouldSetPanResponder:        () => !isPuzzleLockedRef.current,
+      onStartShouldSetPanResponderCapture: () => !isPuzzleLockedRef.current,
+      onMoveShouldSetPanResponder:         () => !isPuzzleLockedRef.current,
+      onMoveShouldSetPanResponderCapture:  () => !isPuzzleLockedRef.current,
 
       onPanResponderGrant: (evt) => {
+        if (isPuzzleLockedRef.current) return;
         const { pageX, pageY } = evt.nativeEvent;
         draggedRef.current = false;
         lastMovePos.current = { x: pageX, y: pageY };

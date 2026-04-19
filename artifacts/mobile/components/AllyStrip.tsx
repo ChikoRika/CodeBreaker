@@ -379,9 +379,7 @@ function Portrait({
   return (
     <View style={styles.portraitGroup}>
       <Animated.View style={[styles.portraitWrap, { transform: [{ scale: scaleAnim }] }]}>
-        {isCurrentTurn && <OuterGlow color={ally.borderColor} />}
-
-        <TouchableOpacity activeOpacity={0.85} onPress={() => setShowSkill(true)}>
+          <TouchableOpacity activeOpacity={0.85} onPress={() => setShowSkill(true)}>
           <Animated.View style={[
             styles.portraitFrame,
             {
@@ -407,8 +405,6 @@ function Portrait({
             <View style={[styles.cornerTR, { borderTopColor: ally.borderColor, borderRightColor: ally.borderColor }]} />
             <View style={[styles.cornerBL, { borderBottomColor: ally.borderColor, borderLeftColor: ally.borderColor }]} />
             <View style={[styles.cornerBR, { borderBottomColor: ally.borderColor, borderRightColor: ally.borderColor }]} />
-
-            {isCurrentTurn && <NeonBorder color={ally.borderColor} />}
 
             {/* Character image */}
             <Image
@@ -449,7 +445,6 @@ function Portrait({
           <Text style={styles.hpNum}>{isDead ? "전사" : hp.toLocaleString()}</Text>
         </View>
 
-        {isCurrentTurn && <Sparkles color={ally.borderColor} />}
       </Animated.View>
 
       {isCurrentTurn && <TrafficLight remaining={strokesRemaining} />}
