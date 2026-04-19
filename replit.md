@@ -28,10 +28,20 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 
 ## Battle Puzzle Game (artifacts/mobile)
 
-Expo React Native vertical mobile battle puzzle game (Korean UI).
+Expo React Native vertical mobile battle puzzle game (Korean UI) with multi-scene navigation flow.
+
+### Navigation Flow
+Home → Dungeon List → Dungeon Move (tile board) → Battle
+
+### Route Files
+- `app/(tabs)/index.tsx` — Home screen (background image + menu/inventory buttons + 5 nav buttons)
+- `app/dungeons.tsx` — Dungeon list (horizontal PS-style scroll, 10 dungeons, first unlocked)
+- `app/dungeon-move.tsx` — Dungeon movement tilemap (56 tiles, snake+branches, dice, 4 tile types)
+- `app/battle.tsx` — Battle game screen (puzzle + boss + allies)
+- `app/_layout.tsx` — Root Stack with all 4 routes registered
 
 ### Architecture
-- **App entry**: `artifacts/mobile/app/(tabs)/index.tsx`
+- **App entry (Home)**: `artifacts/mobile/app/(tabs)/index.tsx`
 - **Game logic**: `artifacts/mobile/context/GameContext.tsx`
   - `ALLY_DEFS`: fire (ATK 890/DEF 360/HP 18,000), water (ATK 400/DEF 600/HP 35,000), light (ATK 780/DEF 490/HP 28,000)
   - Boss: HP 100,000, DEF 200, maxRage 1,000

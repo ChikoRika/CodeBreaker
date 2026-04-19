@@ -21,8 +21,11 @@ const queryClient = new QueryClient();
 
 function RootLayoutNav() {
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+    <Stack screenOptions={{ headerShown: false, animation: "fade" }}>
+      <Stack.Screen name="(tabs)"      options={{ headerShown: false }} />
+      <Stack.Screen name="dungeons"    options={{ headerShown: false, animation: "slide_from_right" }} />
+      <Stack.Screen name="dungeon-move" options={{ headerShown: false, animation: "slide_from_right" }} />
+      <Stack.Screen name="battle"      options={{ headerShown: false, animation: "slide_from_bottom" }} />
     </Stack>
   );
 }

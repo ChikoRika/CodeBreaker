@@ -2,64 +2,72 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
   Dimensions,
+  Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from "react-native";
-import Svg, { Circle, Defs, G, Line, Polygon, Rect } from "react-native-svg";
+import Svg, { Circle, G, Line, Polygon, Rect } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PixelBoss from "@/components/PixelBoss";
 import { useGame } from "@/context/GameContext";
 
 const { width: W } = Dimensions.get("window");
 
-// ─── Neon geometric background ────────────────────────────────────────────────
+// ─── Bright neon geometric background ────────────────────────────────────────
 
 function NeonGeoBg({ w, h }: { w: number; h: number }) {
   if (w <= 0 || h <= 0) return null;
   const STEP = Math.round(w / 7);
-
   const cols = Math.ceil(w / STEP) + 1;
   const rows = Math.ceil(h / STEP) + 1;
 
   const gridV = Array.from({ length: cols }, (_, i) => (
     <Line key={`v${i}`} x1={i * STEP} y1={0} x2={i * STEP} y2={h}
-      stroke="#1A1A4E" strokeWidth={0.6} />
+      stroke="#CCE8FF" strokeWidth={0.8} />
   ));
   const gridH = Array.from({ length: rows }, (_, i) => (
     <Line key={`h${i}`} x1={0} y1={i * STEP} x2={w} y2={i * STEP}
-      stroke="#1A1A4E" strokeWidth={0.6} />
+      stroke="#CCE8FF" strokeWidth={0.8} />
   ));
 
   const accents = [
-    { x1: 0,    y1: h * 0.15, x2: w * 0.65, y2: 0,    color: "#06B6D4", op: 0.55, sw: 1.5 },
-    { x1: w,    y1: h * 0.35, x2: w * 0.12, y2: h,    color: "#7C3AED", op: 0.55, sw: 1.5 },
-    { x1: w*0.3,y1: 0,        x2: w,        y2: h*0.65,color: "#06B6D4", op: 0.30, sw: 0.8 },
-    { x1: 0,    y1: h * 0.65, x2: w * 0.8,  y2: h,    color: "#7C3AED", op: 0.30, sw: 0.8 },
+    { x1: 0,    y1: h * 0.12, x2: w * 0.68, y2: 0,    color: "#00CCFF", op: 0.55, sw: 2.0 },
+    { x1: w,    y1: h * 0.30, x2: w * 0.08, y2: h,    color: "#FF44CC", op: 0.50, sw: 2.0 },
+    { x1: w*0.3,y1: 0,        x2: w,        y2: h*0.6, color: "#00CCFF", op: 0.28, sw: 1.0 },
+    { x1: 0,    y1: h * 0.72, x2: w * 0.85, y2: h,    color: "#FF44CC", op: 0.28, sw: 1.0 },
+    { x1: w*0.5,y1: 0,        x2: 0,        y2: h*0.5, color: "#7700FF", op: 0.22, sw: 0.8 },
   ];
 
   const dots: JSX.Element[] = [];
   for (let r = 0; r <= rows; r++) {
     for (let c = 0; c <= cols; c++) {
       const cx = c * STEP, cy = r * STEP;
-      const neon = (r + c) % 4 === 0;
+      const neon = (r + c) % 3 === 0;
+      const bright = (r + c) % 6 === 0;
       dots.push(
-        <Circle key={`d${r}_${c}`} cx={cx} cy={cy} r={neon ? 3 : 1.5}
-          fill={neon ? "#7C3AED" : "#3B3B8C"} opacity={neon ? 0.7 : 0.4} />,
+        <Circle key={`d${r}_${c}`} cx={cx} cy={cy} r={neon ? 3.5 : 1.5}
+          fill={bright ? "#FF44CC" : neon ? "#00CCFF" : "#AACCFF"} opacity={neon ? 0.75 : 0.35} />,
       );
-      if (neon) {
-        dots.push(<Circle key={`g${r}_${c}`} cx={cx} cy={cy} r={8}
-          fill="#7C3AED" opacity={0.12} />);
+      if (bright) {
+        dots.push(<Circle key={`g${r}_${c}`} cx={cx} cy={cy} r={10}
+          fill="#FF44CC" opacity={0.12} />);
+      } else if (neon) {
+        dots.push(<Circle key={`gn${r}_${c}`} cx={cx} cy={cy} r={7}
+          fill="#00CCFF" opacity={0.10} />);
       }
     }
   }
 
   const hexCenters = [
-    { cx: w * 0.18, cy: h * 0.38, r: 26, color: "#06B6D4" },
-    { cx: w * 0.78, cy: h * 0.22, r: 18, color: "#7C3AED" },
-    { cx: w * 0.55, cy: h * 0.72, r: 32, color: "#7C3AED" },
-    { cx: w * 0.88, cy: h * 0.68, r: 14, color: "#06B6D4" },
+    { cx: w * 0.14, cy: h * 0.40, r: 24, color: "#00CCFF" },
+    { cx: w * 0.82, cy: h * 0.18, r: 18, color: "#FF44CC" },
+    { cx: w * 0.60, cy: h * 0.78, r: 30, color: "#7700FF" },
+    { cx: w * 0.88, cy: h * 0.65, r: 13, color: "#00CCFF" },
+    { cx: w * 0.25, cy: h * 0.15, r: 16, color: "#FF44CC" },
   ];
   const hexagons = hexCenters.map(({ cx, cy, r, color }, i) => {
     const pts = Array.from({ length: 6 }, (_, k) => {
@@ -68,15 +76,14 @@ function NeonGeoBg({ w, h }: { w: number; h: number }) {
     }).join(" ");
     return (
       <Polygon key={`hex${i}`} points={pts}
-        fill="none" stroke={color} strokeWidth={1.2} opacity={0.45} />
+        fill="none" stroke={color} strokeWidth={1.4} opacity={0.5} />
     );
   });
 
   return (
     <Svg style={StyleSheet.absoluteFill} width={w} height={h}>
-      <Defs />
-      <Rect x={0} y={0} width={w} height={h} fill="#07071A" />
-      <G opacity={1}>
+      <Rect x={0} y={0} width={w} height={h} fill="#F0F8FF" />
+      <G>
         {gridV}{gridH}
         {accents.map((a, i) => (
           <Line key={`a${i}`} x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2}
@@ -93,7 +100,7 @@ function NeonGeoBg({ w, h }: { w: number; h: number }) {
 
 function AnimatedHpBar({
   current, max, color,
-  bgColor = "#1A0A0A", height = 13, showText = true,
+  bgColor = "#DDEEFF", height = 13, showText = true,
 }: {
   current: number; max: number; color: string;
   bgColor?: string; height?: number; showText?: boolean;
@@ -112,7 +119,7 @@ function AnimatedHpBar({
         width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
       }]} />
       {showText && (
-        <Text style={styles.hpBarText}>{current} / {max}</Text>
+        <Text style={styles.hpBarText}>{current.toLocaleString()} / {max.toLocaleString()}</Text>
       )}
     </View>
   );
@@ -132,8 +139,8 @@ function RageBar({ current, max }: { current: number; max: number }) {
   useEffect(() => {
     if (pct > 0.75) {
       const loop = Animated.loop(Animated.sequence([
-        Animated.timing(pulseOp, { toValue: 0.5, duration: 300, useNativeDriver: true }),
-        Animated.timing(pulseOp, { toValue: 1,   duration: 300, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 0.45, duration: 280, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 1,    duration: 280, useNativeDriver: true }),
       ]));
       loop.start();
       return () => loop.stop();
@@ -159,7 +166,7 @@ function RageBar({ current, max }: { current: number; max: number }) {
   );
 }
 
-// ─── Combo badge (placed here — symmetrical with SCORE) ───────────────────────
+// ─── Combo badge ─────────────────────────────────────────────────────────────
 
 function ComboBadge() {
   const { comboCount, isFever } = useGame();
@@ -170,8 +177,8 @@ function ComboBadge() {
     if (comboCount > 1 && isFever) {
       loopRef.current?.stop();
       loopRef.current = Animated.loop(Animated.sequence([
-        Animated.timing(flash, { toValue: 0.3, duration: 130, useNativeDriver: true }),
-        Animated.timing(flash, { toValue: 1,   duration: 130, useNativeDriver: true }),
+        Animated.timing(flash, { toValue: 0.25, duration: 120, useNativeDriver: true }),
+        Animated.timing(flash, { toValue: 1,    duration: 120, useNativeDriver: true }),
       ]));
       loopRef.current.start();
     } else {
@@ -190,13 +197,79 @@ function ComboBadge() {
   );
 }
 
+// ─── Boss info modal ──────────────────────────────────────────────────────────
+
+function BossInfoModal({ visible, boss, onClose }: {
+  visible: boolean;
+  boss: { hp: number; maxHp: number; def: number; rage: number; maxRage: number };
+  onClose: () => void;
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalCard}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>👾 적군 정보</Text>
+            <TouchableOpacity onPress={onClose} style={styles.modalCloseBtn}>
+              <Text style={styles.modalCloseTxt}>✕</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Boss portrait */}
+          <View style={styles.bossPortrait}>
+            <PixelBoss bossAnim="idle" />
+            <Text style={styles.bossPortraitName}>다크 드래곤</Text>
+          </View>
+
+          {/* Stats */}
+          <View style={styles.statGrid}>
+            <View style={styles.statRow}>
+              <Text style={styles.statKey}>❤️ HP</Text>
+              <Text style={styles.statVal}>{boss.maxHp.toLocaleString()}</Text>
+            </View>
+            <View style={styles.statRow}>
+              <Text style={styles.statKey}>🛡️ DEF</Text>
+              <Text style={styles.statVal}>{boss.def}</Text>
+            </View>
+            <View style={styles.statRow}>
+              <Text style={styles.statKey}>⚡ RAGE</Text>
+              <Text style={styles.statVal}>{boss.maxRage}</Text>
+            </View>
+          </View>
+
+          {/* Skills */}
+          <View style={styles.skillSection}>
+            <Text style={styles.skillHeader}>🗡️ 스킬 정보</Text>
+            <View style={styles.skillItem}>
+              <Text style={styles.skillName}>일반 공격</Text>
+              <Text style={styles.skillDesc}>랜덤 아군 1명에게 데미지를 줍니다.</Text>
+            </View>
+            <View style={[styles.skillItem, styles.skillItemBoss]}>
+              <Text style={[styles.skillName, { color: "#DC2626" }]}>천지개벽 ⚡</Text>
+              <Text style={styles.skillDesc}>
+                RAGE 게이지가 가득 찰 때 발동.{"\n"}
+                전체 아군에게 10,000 고정 데미지를 줍니다.
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity style={styles.modalOkBtn} onPress={onClose}>
+            <Text style={styles.modalOkTxt}>확인</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 // ─── BattleArea ───────────────────────────────────────────────────────────────
 
 export default function BattleArea() {
-  const insets  = useSafeAreaInsets();
+  const insets = useSafeAreaInsets();
   const { boss, bossAnim, score } = useGame();
-  const topPad  = Platform.OS === "web" ? 67 : insets.top;
+  const topPad = Platform.OS === "web" ? 67 : insets.top;
   const [bgSize, setBgSize] = useState({ w: W, h: 220 });
+  const [showInfo, setShowInfo] = useState(false);
 
   return (
     <View
@@ -206,10 +279,9 @@ export default function BattleArea() {
         setBgSize({ w: width, h: height });
       }}
     >
-      {/* Neon geometric background */}
       <NeonGeoBg w={bgSize.w} h={bgSize.h} />
 
-      {/* Score (top-left) + Combo (top-right) */}
+      {/* SCORE (left) + COMBO (right) */}
       <View style={styles.topBar}>
         <View>
           <Text style={styles.statLabel}>SCORE</Text>
@@ -220,17 +292,26 @@ export default function BattleArea() {
 
       {/* Boss section */}
       <View style={styles.bossSection}>
+        {/* HP bar row */}
         <View style={styles.bossHpRow}>
           <Text style={styles.bossHpLabel}>⚔️ BOSS</Text>
           <AnimatedHpBar
             current={boss.hp}
             max={boss.maxHp}
             color="#EF4444"
-            bgColor="#2A0808"
+            bgColor="#FFE0E0"
             height={14}
           />
         </View>
 
+        {/* Info button — below HP bar, right-aligned, boss-mouth size */}
+        <View style={styles.infoRow}>
+          <TouchableOpacity style={styles.infoBtn} onPress={() => setShowInfo(true)}>
+            <Text style={styles.infoBtnText}>📋 정보 보기</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Pixel boss */}
         <View style={styles.bossCanvas}>
           <PixelBoss bossAnim={bossAnim} />
           {boss.hp <= 0 && (
@@ -242,6 +323,8 @@ export default function BattleArea() {
 
         <RageBar current={boss.rage} max={boss.maxRage} />
       </View>
+
+      <BossInfoModal visible={showInfo} boss={boss} onClose={() => setShowInfo(false)} />
     </View>
   );
 }
@@ -249,7 +332,7 @@ export default function BattleArea() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#07071A",
+    backgroundColor: "#F0F8FF",
     paddingHorizontal: 12,
     paddingBottom: 4,
     overflow: "hidden",
@@ -258,117 +341,111 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
-    marginBottom: 6,
+    marginBottom: 4,
     zIndex: 2,
   },
   statLabel: {
-    fontSize: 9,
-    color: "#7070AA",
-    fontWeight: "700",
-    letterSpacing: 1.5,
+    fontSize: 9, color: "#6688AA", fontWeight: "700", letterSpacing: 1.5,
   },
   statValue: {
-    fontSize: 18,
-    color: "#E0E8FF",
-    fontWeight: "800",
+    fontSize: 18, color: "#1A2A4A", fontWeight: "800",
   },
   comboBadge: {
-    backgroundColor: "#5B21B6",
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderWidth: 1.5,
-    borderColor: "#A78BFA",
-    marginTop: 2,
-    alignItems: "center",
+    backgroundColor: "#7700FF",
+    borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4,
+    borderWidth: 1.5, borderColor: "#CC88FF",
+    marginTop: 2, alignItems: "center",
   },
   comboText: {
-    color: "#F5F3FF",
-    fontWeight: "900",
-    fontSize: 12,
-    letterSpacing: 0.8,
+    color: "#FFF", fontWeight: "900", fontSize: 12, letterSpacing: 0.8,
   },
   bossSection: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    zIndex: 2,
+    flex: 1, alignItems: "center", justifyContent: "center", gap: 3, zIndex: 2,
   },
   bossHpRow: {
-    width: "90%",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
+    width: "92%", flexDirection: "row", alignItems: "center", gap: 8,
   },
   bossHpLabel: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: "#FF6666",
-    letterSpacing: 0.5,
-    width: 52,
+    fontSize: 10, fontWeight: "800", color: "#DC2626", letterSpacing: 0.5, width: 52,
+  },
+  infoRow: {
+    width: "92%", alignItems: "flex-end",
+  },
+  infoBtn: {
+    backgroundColor: "#EEF4FF",
+    borderWidth: 1, borderColor: "#BBCEFF",
+    borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3,
+  },
+  infoBtnText: {
+    fontSize: 10, fontWeight: "700", color: "#3344AA",
   },
   hpBarWrap: {
-    flex: 1,
-    overflow: "hidden",
-    position: "relative",
-    justifyContent: "center",
+    flex: 1, overflow: "hidden", position: "relative", justifyContent: "center",
   },
-  hpBarFill: {
-    position: "absolute",
-    left: 0, top: 0, bottom: 0,
-  },
+  hpBarFill: { position: "absolute", left: 0, top: 0, bottom: 0 },
   hpBarText: {
-    position: "absolute",
-    right: 6,
-    fontSize: 9,
-    color: "#AAAACC",
-    fontWeight: "700",
+    position: "absolute", right: 6,
+    fontSize: 8, color: "#555577", fontWeight: "700",
   },
-  bossCanvas: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  bossCanvas: { alignItems: "center", justifyContent: "center" },
   deadOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    alignItems: "center",
-    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.65)",
+    alignItems: "center", justifyContent: "center",
   },
-  deadText: {
-    color: "#FF6666",
-    fontWeight: "900",
-    fontSize: 14,
-    letterSpacing: 3,
-  },
+  deadText: { color: "#DC2626", fontWeight: "900", fontSize: 14, letterSpacing: 3 },
   rageRow: {
-    width: "90%",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
+    width: "92%", flexDirection: "row", alignItems: "center", gap: 8,
   },
   rageLabel: {
-    fontSize: 9,
-    fontWeight: "800",
-    color: "#F59E0B",
-    letterSpacing: 0.5,
-    width: 52,
+    fontSize: 9, fontWeight: "800", color: "#D97706", letterSpacing: 0.5, width: 52,
   },
   rageBarWrap: { flex: 1 },
   rageBarBg: {
-    height: 8,
-    backgroundColor: "#2A1A00",
-    borderRadius: 4,
-    overflow: "hidden",
+    height: 8, backgroundColor: "#FEF3C7", borderRadius: 4, overflow: "hidden",
   },
-  rageBarFill: {
-    height: "100%",
-    borderRadius: 4,
+  rageBarFill: { height: "100%", borderRadius: 4 },
+  rageFullText: { color: "#D97706", fontWeight: "900", fontSize: 10, letterSpacing: 1 },
+
+  // Boss info modal
+  modalOverlay: {
+    flex: 1, backgroundColor: "rgba(0,0,0,0.55)",
+    alignItems: "center", justifyContent: "center", padding: 20,
   },
-  rageFullText: {
-    color: "#F59E0B",
-    fontWeight: "900",
-    fontSize: 10,
-    letterSpacing: 1,
+  modalCard: {
+    width: "100%", maxWidth: 360,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20, padding: 20,
+    borderWidth: 2, borderColor: "#EEF0FF",
   },
+  modalHeader: {
+    flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12,
+  },
+  modalTitle: { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
+  modalCloseBtn: {
+    width: 28, height: 28, borderRadius: 14,
+    backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center",
+  },
+  modalCloseTxt: { fontSize: 14, color: "#555", fontWeight: "700" },
+  bossPortrait: { alignItems: "center", marginBottom: 12 },
+  bossPortraitName: { fontSize: 14, fontWeight: "800", color: "#1A1A3E", marginTop: 4 },
+  statGrid: {
+    backgroundColor: "#F8F9FF", borderRadius: 12, padding: 10, marginBottom: 12, gap: 6,
+  },
+  statRow: { flexDirection: "row", justifyContent: "space-between" },
+  statKey: { fontSize: 12, color: "#6677AA", fontWeight: "600" },
+  statVal: { fontSize: 12, color: "#1A1A3E", fontWeight: "800" },
+  skillSection: { marginBottom: 14, gap: 8 },
+  skillHeader: { fontSize: 13, fontWeight: "900", color: "#1A1A3E" },
+  skillItem: {
+    backgroundColor: "#F0F4FF", borderRadius: 10, padding: 10,
+    borderLeftWidth: 3, borderLeftColor: "#7C3AED",
+  },
+  skillItemBoss: { borderLeftColor: "#DC2626", backgroundColor: "#FFF0F0" },
+  skillName: { fontSize: 12, fontWeight: "800", color: "#3344AA", marginBottom: 2 },
+  skillDesc: { fontSize: 11, color: "#445566", lineHeight: 16 },
+  modalOkBtn: {
+    backgroundColor: "#6C3AED", borderRadius: 12, paddingVertical: 12, alignItems: "center",
+  },
+  modalOkTxt: { color: "#FFF", fontWeight: "900", fontSize: 15 },
 });
