@@ -129,11 +129,11 @@ const styles = StyleSheet.create({
     top: "42%",
     alignSelf: "center",
     alignItems: "center",
-    backgroundColor: "rgba(0,0,0,0.75)",
+    backgroundColor: "rgba(20,10,0,0.82)",
     borderRadius: 16,
     paddingHorizontal: 24,
     paddingVertical: 10,
-    borderWidth: 2,
+    borderWidth: 2.5,
     borderColor: "#FF8800",
   },
   feverEmoji: {
