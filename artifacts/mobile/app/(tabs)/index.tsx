@@ -202,15 +202,20 @@ export default function HomeScreen() {
         <View style={styles.waveBar} />
         <Text style={styles.contentTitle}>콘텐츠</Text>
         <View style={styles.navRow}>
-          {NAV_ITEMS.map((item) => (
-            <NavButton
-              key={item.label}
-              icon={item.icon}
-              label={item.label}
-              active={item.active}
-              onPress={item.active ? () => router.push("/dungeons") : undefined}
-            />
-          ))}
+          {NAV_ITEMS.map((item) => {
+            let onPress: (() => void) | undefined;
+            if (item.label === "전투") onPress = () => router.push("/dungeons");
+            if (item.label === "도감") onPress = () => router.push("/codex" as any);
+            return (
+              <NavButton
+                key={item.label}
+                icon={item.icon}
+                label={item.label}
+                active={!!onPress}
+                onPress={onPress}
+              />
+            );
+          })}
         </View>
       </View>
 

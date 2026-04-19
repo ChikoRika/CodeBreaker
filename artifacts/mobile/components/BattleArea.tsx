@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { getMasterVolume, setMasterVolume } from "@/utils/SoundManager";
 import { setBGMVolume } from "@/utils/AudioManager";
+import { useLocalSearchParams } from "expo-router";
 import Svg, { Circle, G, Line, Polygon, Rect } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PixelBoss from "@/components/PixelBoss";
@@ -250,30 +251,71 @@ function VolumeSlider({ value, onChange }: { value: number; onChange: (v: number
 
 function BattleMenuModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const [vol, setVol] = useState(getMasterVolume());
+  const [showQuit, setShowQuit] = useState(false);
+
   const handleVol = (v: number) => {
     setVol(v);
     setMasterVolume(v);
     setBGMVolume(v);
   };
+
+  const handleQuitConfirm = () => {
+    setShowQuit(false);
+    onClose();
+    // Navigate home after brief defeat delay
+    setTimeout(() => {
+      const { router } = require("expo-router");
+      router.replace("/");
+    }, 300);
+  };
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={mStyles.overlay} activeOpacity={1} onPress={onClose}>
-        <TouchableOpacity activeOpacity={1} style={mStyles.card} onPress={() => {}}>
-          <View style={mStyles.header}>
-            <Text style={mStyles.title}>⚙️ 메뉴</Text>
-            <TouchableOpacity onPress={onClose} style={mStyles.closeBtn}>
-              <Text style={mStyles.closeTxt}>✕</Text>
+    <>
+      <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+        <TouchableOpacity style={mStyles.overlay} activeOpacity={1} onPress={onClose}>
+          <TouchableOpacity activeOpacity={1} style={mStyles.card} onPress={() => {}}>
+            <View style={mStyles.header}>
+              <Text style={mStyles.title}>⚙️ 메뉴</Text>
+              <TouchableOpacity onPress={onClose} style={mStyles.closeBtn}>
+                <Text style={mStyles.closeTxt}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={mStyles.divider} />
+            <View style={mStyles.section}>
+              <Text style={mStyles.sectionTitle}>🔊 사운드 설정</Text>
+              <Text style={mStyles.sectionLabel}>전체 볼륨</Text>
+              <VolumeSlider value={vol} onChange={handleVol} />
+            </View>
+            <View style={mStyles.divider} />
+            <TouchableOpacity
+              style={mStyles.quitBtn}
+              onPress={() => setShowQuit(true)}
+              activeOpacity={0.8}
+            >
+              <Text style={mStyles.quitTxt}>🚪 전투 종료</Text>
             </TouchableOpacity>
-          </View>
-          <View style={mStyles.divider} />
-          <View style={mStyles.section}>
-            <Text style={mStyles.sectionTitle}>🔊 사운드 설정</Text>
-            <Text style={mStyles.sectionLabel}>전체 볼륨</Text>
-            <VolumeSlider value={vol} onChange={handleVol} />
-          </View>
+          </TouchableOpacity>
         </TouchableOpacity>
-      </TouchableOpacity>
-    </Modal>
+      </Modal>
+
+      {/* Quit confirmation */}
+      <Modal visible={showQuit} transparent animationType="fade" onRequestClose={() => setShowQuit(false)}>
+        <View style={mStyles.overlay}>
+          <View style={mStyles.confirmCard}>
+            <Text style={mStyles.confirmTitle}>전투를 포기하시겠습니까?</Text>
+            <Text style={mStyles.confirmSub}>전투를 포기하면 패배 처리됩니다.</Text>
+            <View style={mStyles.confirmBtns}>
+              <TouchableOpacity style={mStyles.confirmNo} onPress={() => setShowQuit(false)} activeOpacity={0.8}>
+                <Text style={mStyles.confirmNoTxt}>닫기</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={mStyles.confirmYes} onPress={handleQuitConfirm} activeOpacity={0.8}>
+                <Text style={mStyles.confirmYesTxt}>확인</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -294,6 +336,16 @@ const mStyles = StyleSheet.create({
   sliderThumb: { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFF", borderWidth: 2, borderColor: "#7C3AED", top: -8, shadowColor: "#7C3AED", shadowRadius: 4, shadowOpacity: 0.4, elevation: 4 },
   sliderIcon:  { fontSize: 16 },
   sliderPct:   { fontSize: 12, fontWeight: "700", color: "#445566", width: 34 },
+  quitBtn: { marginTop: 4, paddingVertical: 12, backgroundColor: "#FEE2E2", borderRadius: 12, alignItems: "center" },
+  quitTxt: { fontSize: 14, fontWeight: "800", color: "#DC2626" },
+  confirmCard: { width: "90%", maxWidth: 320, backgroundColor: "#FFF", borderRadius: 20, padding: 24, gap: 14, alignItems: "center" },
+  confirmTitle:{ fontSize: 16, fontWeight: "900", color: "#1A1A3E", textAlign: "center" },
+  confirmSub:  { fontSize: 12, color: "#DC2626", fontWeight: "600", textAlign: "center" },
+  confirmBtns: { flexDirection: "row", gap: 12, width: "100%" },
+  confirmNo:   { flex: 1, backgroundColor: "#F0F0F8", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  confirmNoTxt:{ fontSize: 14, fontWeight: "700", color: "#334155" },
+  confirmYes:  { flex: 1, backgroundColor: "#DC2626", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  confirmYesTxt:{ fontSize: 14, fontWeight: "900", color: "#FFF" },
 });
 
 // ─── Boss info modal — includes ATK stat + updated normal attack desc ─────────
@@ -395,8 +447,14 @@ export default function BattleArea() {
     ]).start();
   }, [combatHits]);
 
-  // Determine boss type from dungeonId
-  const bossType = 0; // Default; BattleArea doesn't have URL params access here
+  // Determine boss type from dungeonId (route param)
+  const { dungeonId, tileType } = useLocalSearchParams<{ dungeonId: string; tileType: string }>();
+  const numericDungeonId = parseInt(String(dungeonId ?? "0"), 10) || 0;
+  const isBossTile = tileType === "boss";
+  // Boss tiles get the bigger variants (4-7), regular battles get 0-3
+  const bossType = isBossTile
+    ? 4 + (numericDungeonId % 4)
+    : numericDungeonId % 4;
 
   return (
     <View

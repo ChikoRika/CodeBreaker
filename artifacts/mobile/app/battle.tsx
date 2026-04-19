@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
   Dimensions,
+  Modal,
   Platform,
   StyleSheet,
   Text,
@@ -17,7 +18,6 @@ import FeverEffect from "@/components/FeverEffect";
 import CombatEffectsOverlay from "@/components/CombatEffectsOverlay";
 import AttackProjectileOverlay from "@/components/AttackProjectileOverlay";
 import { GameProvider, useGame, Element } from "@/context/GameContext";
-import { useColors } from "@/hooks/useColors";
 import { playFeverStart } from "@/utils/SoundManager";
 import { playBattleBGM, stopBattleBGM, stopHomeBGM, playHomeBGM } from "@/utils/AudioManager";
 
@@ -62,10 +62,8 @@ function TenjikaibakuOverlay({ visible }: { visible: boolean }) {
       ]).start();
     } else if (!visible && prevVisible.current) {
       prevVisible.current = false;
-      flashOp.setValue(0);
-      textOp.setValue(0);
-      textScale.setValue(0.4);
-      shakeX.setValue(0);
+      flashOp.setValue(0); textOp.setValue(0);
+      textScale.setValue(0.4); shakeX.setValue(0);
       setRendered(false);
     }
   }, [visible]);
@@ -114,15 +112,16 @@ function DamageFloats() {
 // ─── Game UI ──────────────────────────────────────────────────────────────────
 
 function GameUI() {
-  const colors  = useColors();
   const insets  = useSafeAreaInsets();
-  const { resetGame, allies, boss, isFever, bossSkillEffect, combatHits } = useGame();
+  const { allies, boss, isFever, bossSkillEffect, combatHits } = useGame();
 
   const shakeX         = useRef(new Animated.Value(0)).current;
   const shakeY         = useRef(new Animated.Value(0)).current;
   const bossFlash      = useRef(new Animated.Value(0)).current;
   const allyFlash      = useRef(new Animated.Value(0)).current;
   const lastShakeHitId = useRef<string | null>(null);
+  const bossFlashAnim  = useRef<Animated.CompositeAnimation | null>(null);
+  const allyFlashAnim  = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     if (!combatHits.length) return;
@@ -145,19 +144,22 @@ function GameUI() {
       Animated.timing(shakeY, { toValue: 0,   duration: 35, useNativeDriver: true }),
     ]).start();
 
-    // Boss hit → white flash on battle area
-    // Ally hit → red flash on ally+puzzle area
     if (latest.targetType === "boss") {
-      Animated.sequence([
-        Animated.timing(bossFlash, { toValue: 0.55, duration: 70, useNativeDriver: true }),
+      // Stop previous animation to prevent opacity getting stuck
+      bossFlashAnim.current?.stop();
+      bossFlashAnim.current = Animated.sequence([
+        Animated.timing(bossFlash, { toValue: 0.55, duration: 70,  useNativeDriver: true }),
         Animated.timing(bossFlash, { toValue: 0,    duration: 450, useNativeDriver: true }),
-      ]).start();
+      ]);
+      bossFlashAnim.current.start();
     } else {
       const strength = latest.strong ? 0.6 : 0.4;
-      Animated.sequence([
-        Animated.timing(allyFlash, { toValue: strength, duration: 70, useNativeDriver: true }),
-        Animated.timing(allyFlash, { toValue: 0,         duration: 500, useNativeDriver: true }),
-      ]).start();
+      allyFlashAnim.current?.stop();
+      allyFlashAnim.current = Animated.sequence([
+        Animated.timing(allyFlash, { toValue: strength, duration: 70,  useNativeDriver: true }),
+        Animated.timing(allyFlash, { toValue: 0,        duration: 500, useNativeDriver: true }),
+      ]);
+      allyFlashAnim.current.start();
     }
   }, [combatHits]);
 
@@ -171,7 +173,6 @@ function GameUI() {
   }, []);
 
   const prevFever = useRef(false);
-
   useEffect(() => {
     if (isFever && !prevFever.current) playFeverStart();
     prevFever.current = isFever;
@@ -192,11 +193,11 @@ function GameUI() {
 
   return (
     <Animated.View style={[styles.root, {
-      backgroundColor: colors.background,
+      backgroundColor: "#FFFFFF",
       paddingBottom: bottomPad,
       transform: [{ translateX: shakeX }, { translateY: shakeY }],
     }]}>
-      {/* Boss area with flash overlay */}
+      {/* Boss area */}
       <View style={styles.battleSection}>
         <BattleArea />
         <Animated.View
@@ -205,10 +206,15 @@ function GameUI() {
         />
       </View>
 
-      {/* Ally strip + puzzle with flash overlay */}
+      {/* Glow divider between battle and ally sections */}
+      <View style={styles.glowDivider}>
+        <View style={styles.glowLine} />
+      </View>
+
+      {/* Ally strip + puzzle */}
       <View style={styles.allyPuzzleWrap}>
         <AllyStrip attackingElement={lastAttackElement} />
-        <View style={[styles.divider, { backgroundColor: isFever ? "#FF8800" : colors.border }]} />
+        <View style={[styles.divider, { backgroundColor: isFever ? "#FF8800" : "#E4E6F0" }]} />
         <View style={styles.puzzleSection}><PuzzleGrid onAttack={handleAttack} /></View>
         <Animated.View
           pointerEvents="none"
@@ -250,7 +256,26 @@ export default function BattleScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  battleSection: { flex: 4, minHeight: 180, maxHeight: 260, position: "relative" },
+  battleSection: { flex: 4, minHeight: 200, maxHeight: 280, position: "relative" },
+  // Glow divider between battle area and ally strip
+  glowDivider: {
+    height: 6,
+    backgroundColor: "#0A0A1A",
+    overflow: "visible",
+    justifyContent: "center",
+    shadowColor: "#00CCFF",
+    shadowRadius: 10,
+    shadowOpacity: 0.9,
+    elevation: 8,
+  },
+  glowLine: {
+    height: 2,
+    backgroundColor: "#00CCFF",
+    shadowColor: "#00CCFF",
+    shadowRadius: 8,
+    shadowOpacity: 1,
+    elevation: 8,
+  },
   allyPuzzleWrap: { flex: 5, position: "relative", overflow: "hidden" },
   divider: { height: 2, marginHorizontal: 10 },
   puzzleSection: { flex: 1 },

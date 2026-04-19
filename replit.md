@@ -38,7 +38,8 @@ Home → Dungeon List → Dungeon Move (tile board) → Battle
 - `app/dungeons.tsx` — Dungeon list (horizontal PS-style scroll, 10 dungeons, first unlocked)
 - `app/dungeon-move.tsx` — Dungeon movement tilemap (56 tiles, snake+branches, dice, 4 tile types)
 - `app/battle.tsx` — Battle game screen (puzzle + boss + allies)
-- `app/_layout.tsx` — Root Stack with all 4 routes registered
+- `app/codex.tsx` — 도감 screen (35 units: 20 normal, 10 hero, 5 legend)
+- `app/_layout.tsx` — Root Stack with all routes registered (home/dungeons/dungeon-move/battle/codex)
 
 ### Architecture
 - **App entry (Home)**: `artifacts/mobile/app/(tabs)/index.tsx`
@@ -48,14 +49,18 @@ Home → Dungeon List → Dungeon Move (tile board) → Battle
   - Turn system: 3 strokes/turn → advance to next ally (left→right cycle, skip dead)
   - Rage formula: random(10~100) + (lostHP/maxHP)×random(10~100), once per attack stroke
   - Rage milestones: every 100 rage → random ally 1,000 fixed damage; at 1,000 → 천지개벽 (10,000 AOE) + reset
-  - Damage: atk × coeff × (350/(350+def)); red=×2/block, blue=×1, purple=random(1~3), yellow=AOE all allies
-  - Green=heal all 1,500/block; skill blocks removed
+  - Block logic: red=×2/block (current ally attacks), blue=skill gauge (NO damage), yellow=ALL allies attack, purple=random 1~10/block (current ally), green=heal all 1,500/block
+  - Level multiplier on damage: L1=1×, L2=2×, L3=4×
+  - Skill gauges per ally (0–100%); blue blocks add 5% each, or blockCount×2% if chain≥5
+  - Skill gauge full → thumbnail blinks white; tap portrait → SkillInfoModal (3 skills per ally, active/passive/leader)
+  - ALLY_SKILLS: fire=화염강타 800%, water=물결치유 20%HP all, light=번개일격 600%
+  - Fever drain: 200ms/100ms tick (2× faster); chain time extension = blockCount×150ms
   - GRID_COLS=6, GRID_ROWS=5; STROKES_PER_TURN=3; FEVER_MAX=100
 - **Components**:
   - `BattleArea.tsx` — score/turn/combo, boss HP bar, pixel boss, rage gauge
-  - `PixelBoss.tsx` — 16×22 pixel-art demon with idle/hit/attack animations
-  - `AllyStrip.tsx` — 3 ally portraits with individual HP bars + numbers; current-turn ally has neon animated border + scale + sparkles
-  - `PuzzleGrid.tsx` — PanResponder drag-to-link (interpolated diagonal fix) + tap bomb; turn/stroke indicator; fever gauge
+  - `PixelBoss.tsx` — 8 boss pixel-art variants (0-4 regular, 5-7 boss-tile); bossType wired from dungeonId+tileType route params
+  - `AllyStrip.tsx` — 3 ally portraits + individual HP bars; current-turn ally neon border+sparkles; traffic-light (3 dots) showing remaining strokes; skill gauge blink (white overlay when 100%); tap portrait→SkillInfoModal
+  - `PuzzleGrid.tsx` — PanResponder drag-to-link; 0.6×CELL_SIZE threshold (diagonal fix); green blocks show ❤️; fever gauge; NO TurnIndicator
   - `AttackEffect.tsx` — projectile animations from ally to boss on block clear
   - `FeverEffect.tsx` — full-screen fever overlay
 

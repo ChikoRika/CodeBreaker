@@ -10,6 +10,7 @@ import React, {
 
 export type BlockColor = "red" | "blue" | "green" | "yellow" | "purple";
 export type Element    = "fire" | "water" | "heal" | "light" | "wind";
+export type SkillType  = "active" | "passive" | "leader";
 
 export const COLOR_ELEMENT: Record<BlockColor, Element> = {
   red:    "fire",
@@ -25,6 +26,14 @@ export type Block = {
   isBomb: boolean;
 };
 export type Cell = Block | null;
+
+export type SkillDef = {
+  id:   string;
+  name: string;
+  type: SkillType;
+  icon: string;
+  desc: string;
+};
 
 export type Ally = {
   id:          string;
@@ -112,6 +121,62 @@ export const ALLY_DEFS = [
   },
 ] as const;
 
+// ─── Skill definitions per ally ───────────────────────────────────────────────
+
+export const ALLY_SKILLS: Record<string, SkillDef[]> = {
+  fire: [
+    {
+      id: "fire_active1",  name: "화염 강타",  type: "active",
+      icon: "🔥",
+      desc: "불꽃 에너지를 응집시켜 강타합니다.\n공격력의 800% 데미지를 입힙니다.",
+    },
+    {
+      id: "fire_passive1", name: "불꽃 의지",  type: "passive",
+      icon: "💪",
+      desc: "체력이 30% 이하일 때 공격력이 30% 증가합니다.",
+    },
+    {
+      id: "fire_leader1",  name: "화염 동료",  type: "leader",
+      icon: "👑",
+      desc: "파티 내 불 속성 유닛의 공격력이 15% 증가합니다.",
+    },
+  ],
+  water: [
+    {
+      id: "water_active1",  name: "물결 치유",  type: "active",
+      icon: "💧",
+      desc: "아군 전체의 체력을 최대 HP의 20% 회복합니다.",
+    },
+    {
+      id: "water_passive1", name: "방어의 물",  type: "passive",
+      icon: "🛡️",
+      desc: "받는 데미지를 15% 감소시킵니다.",
+    },
+    {
+      id: "water_leader1",  name: "물의 수호",  type: "leader",
+      icon: "👑",
+      desc: "파티 전체의 체력이 10% 증가합니다.",
+    },
+  ],
+  light: [
+    {
+      id: "light_active1",  name: "번개 일격",  type: "active",
+      icon: "⚡",
+      desc: "강력한 번개로 적을 공격합니다.\n공격력의 600% 데미지를 입힙니다.",
+    },
+    {
+      id: "light_passive1", name: "빛의 가호",  type: "passive",
+      icon: "✨",
+      desc: "전투 중 매 3턴마다 자동으로 체력을 5% 회복합니다.",
+    },
+    {
+      id: "light_leader1",  name: "빛의 증폭",  type: "leader",
+      icon: "👑",
+      desc: "파티 전체의 빛 속성 블록 효과가 20% 증가합니다.",
+    },
+  ],
+};
+
 function makeAllies(): Ally[] {
   return ALLY_DEFS.map((d) => ({ ...d, hp: d.maxHp }));
 }
@@ -123,31 +188,33 @@ function makeBoss(): Boss {
 // ─── Context type ─────────────────────────────────────────────────────────────
 
 export type GameContextType = {
-  grid:            Cell[][];
-  allies:          Ally[];
-  boss:            Boss;
-  bossAnim:        BossAnimState;
-  bossSkillEffect: BossSkillEffect;
-  currentAllyIdx:  number;
-  strokesThisTurn: number;
-  score:           number;
-  turn:            number;
-  linkPath:        [number, number][];
-  isLinking:       boolean;
-  damageFloats:    DamageFloat[];
-  comboCount:      number;
-  feverGauge:      number;
-  isFever:         boolean;
-  feverSecsLeft:   number;
-  feverTimerPct:   number;
-  attackEvents:    AttackEvent[];
-  combatHits:      CombatHit[];
-  blockBreakEvent: BlockBreakEvent | null;
-  startLink:       (row: number, col: number) => void;
-  extendLink:      (row: number, col: number) => void;
-  endLink:         () => void;
-  handleBombTap:   (row: number, col: number) => void;
-  resetGame:       () => void;
+  grid:             Cell[][];
+  allies:           Ally[];
+  boss:             Boss;
+  bossAnim:         BossAnimState;
+  bossSkillEffect:  BossSkillEffect;
+  currentAllyIdx:   number;
+  strokesThisTurn:  number;
+  score:            number;
+  turn:             number;
+  linkPath:         [number, number][];
+  isLinking:        boolean;
+  damageFloats:     DamageFloat[];
+  comboCount:       number;
+  feverGauge:       number;
+  isFever:          boolean;
+  feverSecsLeft:    number;
+  feverTimerPct:    number;
+  attackEvents:     AttackEvent[];
+  combatHits:       CombatHit[];
+  blockBreakEvent:  BlockBreakEvent | null;
+  allySkillGauges:  number[];
+  startLink:        (row: number, col: number) => void;
+  extendLink:       (row: number, col: number) => void;
+  endLink:          () => void;
+  handleBombTap:    (row: number, col: number) => void;
+  useAllySkill:     (allyIdx: number, skillId: string) => void;
+  resetGame:        () => void;
 };
 
 // ─── Grid helpers ─────────────────────────────────────────────────────────────
@@ -221,20 +288,6 @@ function chainColor(path: [number, number][], grid: Cell[][]): BlockColor | null
 
 // ─── Damage helpers ───────────────────────────────────────────────────────────
 
-function calcCoeff(color: BlockColor, count: number): number {
-  switch (color) {
-    case "red":    return count * 2;
-    case "blue":   return count * 1;
-    case "yellow": return count * 1;
-    case "purple": {
-      let total = 0;
-      for (let i = 0; i < count; i++) total += Math.floor(Math.random() * 3) + 1;
-      return total;
-    }
-    default: return count;
-  }
-}
-
 function calcDamage(atk: number, coeff: number, targetDef: number): number {
   if (coeff <= 0) return 0;
   return Math.floor(atk * coeff * (350 / (350 + targetDef)));
@@ -265,22 +318,24 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [attackEvents,     setAttackEvents]     = useState<AttackEvent[]>([]);
   const [combatHits,       setCombatHits]       = useState<CombatHit[]>([]);
   const [blockBreakEvent,  setBlockBreakEvent]  = useState<BlockBreakEvent | null>(null);
+  const [allySkillGauges,  setAllySkillGauges]  = useState<number[]>([0, 0, 0]);
   const combatHitCounter = useRef(0);
 
   // Synchronous refs
-  const gridRef            = useRef(grid);
-  const alliesRef          = useRef<Ally[]>(makeAllies());
-  const bossRef            = useRef<Boss>(makeBoss());
-  const linkPathRef        = useRef<[number, number][]>([]);
-  const isLinkingRef       = useRef(false);
-  const isFeverRef         = useRef(false);
-  const feverGaugeRef      = useRef(0);
-  const feverTimerMsRef    = useRef(0);
-  const feverIntervalRef   = useRef<ReturnType<typeof setInterval> | null>(null);
-  const currentAllyIdxRef  = useRef(0);
-  const strokesThisTurnRef = useRef(0);
-  const floatCounter       = useRef(0);
-  const eventCounter       = useRef(0);
+  const gridRef             = useRef(grid);
+  const alliesRef           = useRef<Ally[]>(makeAllies());
+  const bossRef             = useRef<Boss>(makeBoss());
+  const linkPathRef         = useRef<[number, number][]>([]);
+  const isLinkingRef        = useRef(false);
+  const isFeverRef          = useRef(false);
+  const feverGaugeRef       = useRef(0);
+  const feverTimerMsRef     = useRef(0);
+  const feverIntervalRef    = useRef<ReturnType<typeof setInterval> | null>(null);
+  const currentAllyIdxRef   = useRef(0);
+  const strokesThisTurnRef  = useRef(0);
+  const floatCounter        = useRef(0);
+  const eventCounter        = useRef(0);
+  const allySkillGaugesRef  = useRef<number[]>([0, 0, 0]);
 
   const syncGrid    = (g: Cell[][]) => { gridRef.current   = g; setGrid(g); };
   const syncBoss    = (b: Boss)     => { bossRef.current   = b; setBoss(b); };
@@ -300,7 +355,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setAttackEvents((p) => p.filter((x) => x.id !== id)), 1500);
   }, []);
 
-  // ─── Fever (time-based) ──────────────────────────────────────────────────
+  // ─── Fever (time-based) — 2× faster drain ────────────────────────────────
 
   const stopFeverTimer = useCallback(() => {
     if (feverIntervalRef.current) {
@@ -312,13 +367,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const startFeverTimer = useCallback(() => {
     stopFeverTimer();
     feverIntervalRef.current = setInterval(() => {
-      feverTimerMsRef.current -= 100;
+      feverTimerMsRef.current -= 200; // 2× faster drain than before
       if (feverTimerMsRef.current <= 0) {
         feverTimerMsRef.current = 0;
         stopFeverTimer();
         isFeverRef.current    = false;
         feverGaugeRef.current = 0;
-        // Reset grid to fresh when fever ends so player can't exploit fever-optimised grid
         const freshGrid = makeGrid();
         gridRef.current = freshGrid;
         setGrid(freshGrid);
@@ -360,15 +414,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const b        = bossRef.current;
     const a        = alliesRef.current;
     const lostFrac = (b.maxHp - b.hp) / b.maxHp;
-    const rnd1 = Math.floor(Math.random() * 91) + 10; // 10~100
-    const rnd2 = Math.floor(Math.random() * 91) + 10; // 10~100
+    const rnd1 = Math.floor(Math.random() * 91) + 10;
+    const rnd2 = Math.floor(Math.random() * 91) + 10;
     const inc  = rnd1 + Math.floor(lostFrac * rnd2);
 
     const prevRage = b.rage;
     const rawRage  = prevRage + inc;
 
     if (rawRage >= b.maxRage) {
-      // ── 천지개벽 ───────────────────────────────────────────────────────
       setBossAnim("attack");
       setBossSkillEffect("tenjikaibaku");
       const dmg = 10000;
@@ -378,37 +431,33 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       a.forEach((al, i) => {
         setTimeout(() => addCombatHit("fire", dmg, "ally", i, true), i * 120);
       });
-      const nb = { ...b, rage: 0 };
-      syncBoss(nb);
+      syncBoss({ ...b, rage: 0 });
       setTimeout(() => {
         setBossSkillEffect("none");
         setBossAnim("idle");
       }, 2600);
     } else {
-      // ── 10% milestone attacks ──────────────────────────────────────────
       const prevMs = Math.floor(prevRage / 100);
       const newMs  = Math.floor(rawRage  / 100);
       if (newMs > prevMs) {
         const alive = a.filter((al) => al.hp > 0);
         if (alive.length > 0) {
-          const target = alive[Math.floor(Math.random() * alive.length)];
+          const target    = alive[Math.floor(Math.random() * alive.length)];
           const targetIdx = a.findIndex((al) => al.id === target.id);
-          const hit = a.map((al) =>
+          syncAllies(a.map((al) =>
             al.id === target.id ? { ...al, hp: Math.max(0, al.hp - b.atk) } : al
-          );
-          syncAllies(hit);
+          ));
           addFloat(b.atk, "damage");
           addCombatHit("fire", b.atk, "ally", targetIdx, false);
           setBossAnim("attack");
           setTimeout(() => setBossAnim("idle"), 450);
         }
       }
-      const nb = { ...b, rage: rawRage };
-      syncBoss(nb);
+      syncBoss({ ...b, rage: rawRage });
     }
   }, [addFloat, addCombatHit]);
 
-  // ─── Boss HP damage (no rage — rage handled separately per stroke) ────────
+  // ─── Boss HP damage ───────────────────────────────────────────────────────
 
   const damageBoss = useCallback((dmg: number, element: Element) => {
     if (dmg <= 0) return;
@@ -416,8 +465,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     addCombatHit(element, dmg, "boss", undefined, dmg > 8000);
     setBossAnim("hit");
     setTimeout(() => setBossAnim("idle"), 450);
-    const nb = { ...bossRef.current, hp: Math.max(0, bossRef.current.hp - dmg) };
-    syncBoss(nb);
+    syncBoss({ ...bossRef.current, hp: Math.max(0, bossRef.current.hp - dmg) });
   }, [addAttackEvent, addCombatHit]);
 
   // ─── Heal all allies ─────────────────────────────────────────────────────
@@ -463,7 +511,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (!newCell || newCell.isBomb) return;
     if (!isAdjacent(last, [row, col])) return;
 
-    // Must match color (level doesn't matter)
     const ct = chainColor(cur, gridRef.current);
     if (ct !== null && newCell.color !== ct) return;
 
@@ -488,59 +535,84 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const lastCell = currentGrid[lastPos[0]]?.[lastPos[1]];
     if (!lastCell) return;
 
-    const color       = chainColor(path, currentGrid) ?? lastCell.color;
-    const element     = COLOR_ELEMENT[color];
-    const mergeLevel  = lastCell.level;
-    const newLevel    = Math.min(mergeLevel + 1, 4) as 1 | 2 | 3 | 4;
-    const isBomb      = newLevel === 4;
-    const blockCount  = path.length; // ALL blocks count for damage
+    const color      = chainColor(path, currentGrid) ?? lastCell.color;
+    const element    = COLOR_ELEMENT[color];
+    const mergeLevel = lastCell.level;
+    const newLevel   = Math.min(mergeLevel + 1, 4) as 1 | 2 | 3 | 4;
+    const isBomb     = newLevel === 4;
+    const blockCount = path.length;
 
-    // Record cleared block positions for break animation
+    // Level multiplier: L1=1×, L2=2×, L3=4×
+    const levelMult  = mergeLevel === 3 ? 4 : mergeLevel === 2 ? 2 : 1;
+
+    // Break animation
     const breakItems = path.slice(0, -1).map(([r, c]) => ({
       row: r, col: c,
       color: (currentGrid[r]?.[c]?.color ?? "red") as BlockColor,
     }));
     setBlockBreakEvent({ id: String(Date.now() + Math.random()), items: breakItems });
 
-    // Apply grid changes: remove all blocks except last (becomes merged)
+    // Apply grid changes
     const newGrid = currentGrid.map((r) => r.map((c) => c));
     for (let i = 0; i < path.length - 1; i++) newGrid[path[i][0]][path[i][1]] = null;
     newGrid[lastPos[0]][lastPos[1]] = { color, level: newLevel, isBomb };
+    syncGrid(applyGravityAndFill(newGrid, isFeverRef.current));
 
-    const afterGravity = applyGravityAndFill(newGrid, isFeverRef.current);
-    syncGrid(afterGravity);
-
-    // ── Attack: current turn ally attacks for all non-heal colors ────────────
     let isAttackStroke = false;
 
     if (element === "heal") {
-      // Green: heal ALL allies 1,500 per block
-      healAllAllies(1500 * blockCount);
+      // Green: heal ALL allies, level multiplied
+      healAllAllies(1500 * blockCount * levelMult);
+
+    } else if (element === "water") {
+      // Blue: skill gauge — NO damage
+      const gain = blockCount >= 5 ? blockCount * 2 : blockCount * 5;
+      const newGauges = allySkillGaugesRef.current.map((g, i) =>
+        i === currentAllyIdxRef.current ? Math.min(100, g + gain) : g
+      );
+      allySkillGaugesRef.current = newGauges;
+      setAllySkillGauges([...newGauges]);
+
+    } else if (element === "light") {
+      // Yellow: ALL allies attack
+      alliesRef.current.forEach((ally) => {
+        if (ally.hp > 0) {
+          const coeff = blockCount * levelMult;
+          damageBoss(calcDamage(ally.atk, coeff, bossRef.current.def), ally.element);
+        }
+      });
+      isAttackStroke = true;
 
     } else {
-      // All other colors: current turn ally attacks using that color's coefficient
+      // Red (fire) or Purple (wind): current ally attacks
       const ally = alliesRef.current[currentAllyIdxRef.current];
       if (ally && ally.hp > 0) {
-        const coeff = calcCoeff(color, blockCount);
-        const dmg   = calcDamage(ally.atk, coeff, bossRef.current.def);
-        damageBoss(dmg, ally.element);
+        let coeff: number;
+        if (color === "purple") {
+          // Purple: random 1-10 per block
+          let total = 0;
+          for (let i = 0; i < blockCount; i++) total += Math.floor(Math.random() * 10) + 1;
+          coeff = total * levelMult;
+        } else {
+          // Red: 2 per block
+          coeff = blockCount * 2 * levelMult;
+        }
+        damageBoss(calcDamage(ally.atk, coeff, bossRef.current.def), ally.element);
       }
       isAttackStroke = true;
     }
 
-    // Rage increases once per attack stroke
     if (isAttackStroke) increaseRage();
 
     setScore((s) => s + blockCount * 10);
     setComboCount((c) => c + 1);
     setTurn((t) => t + 1);
 
-    // Fever gauge (outside fever) / time extension (inside fever)
+    // Fever gauge / extension — reduced gain per chain to make it harder
     if (isFeverRef.current) {
-      // Diminishing returns: gain less time as we approach the 12s cap
       const remaining = FEVER_MAX_MS - feverTimerMsRef.current;
       const gainFrac  = Math.max(0, remaining / FEVER_MAX_MS);
-      const addMs     = Math.round(blockCount * 300 * gainFrac);
+      const addMs     = Math.round(blockCount * 150 * gainFrac); // was 300, now 150
       feverTimerMsRef.current = Math.min(feverTimerMsRef.current + addMs, FEVER_MAX_MS);
       setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
     } else {
@@ -554,7 +626,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     // Advance stroke / turn
     const newStrokes = strokesThisTurnRef.current + 1;
     if (newStrokes >= STROKES_PER_TURN) {
-      // Advance to next alive ally
       const allyCount = ALLY_DEFS.length;
       let nextIdx = (currentAllyIdxRef.current + 1) % allyCount;
       for (let i = 0; i < allyCount; i++) {
@@ -609,6 +680,30 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     increaseRage();
   }, [damageBoss, healAllAllies, increaseRage, addFloat]);
 
+  // ─── Use ally skill ────────────────────────────────────────────────────────
+
+  const useAllySkill = useCallback((allyIdx: number, skillId: string) => {
+    const newGauges = [...allySkillGaugesRef.current];
+    newGauges[allyIdx] = 0;
+    allySkillGaugesRef.current = newGauges;
+    setAllySkillGauges([...newGauges]);
+
+    const ally = alliesRef.current[allyIdx];
+    if (!ally || ally.hp <= 0) return;
+
+    // Apply skill effects
+    if (skillId === "fire_active1") {
+      const dmg = Math.floor(ally.atk * 8);
+      damageBoss(dmg, ally.element);
+    } else if (skillId === "water_active1") {
+      const healPer = Math.floor(ally.maxHp * 0.2);
+      healAllAllies(healPer);
+    } else if (skillId === "light_active1") {
+      const dmg = Math.floor(ally.atk * 6);
+      damageBoss(dmg, ally.element);
+    }
+  }, [damageBoss, healAllAllies]);
+
   // ─── Reset ───────────────────────────────────────────────────────────────
 
   const resetGame = useCallback(() => {
@@ -616,16 +711,17 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const g = makeGrid();
     const a = makeAllies();
     const b = makeBoss();
-    gridRef.current           = g;
-    alliesRef.current         = a;
-    bossRef.current           = b;
-    linkPathRef.current       = [];
-    isLinkingRef.current      = false;
-    isFeverRef.current        = false;
-    feverGaugeRef.current     = 0;
-    feverTimerMsRef.current   = 0;
-    currentAllyIdxRef.current = 0;
+    gridRef.current            = g;
+    alliesRef.current          = a;
+    bossRef.current            = b;
+    linkPathRef.current        = [];
+    isLinkingRef.current       = false;
+    isFeverRef.current         = false;
+    feverGaugeRef.current      = 0;
+    feverTimerMsRef.current    = 0;
+    currentAllyIdxRef.current  = 0;
     strokesThisTurnRef.current = 0;
+    allySkillGaugesRef.current = [0, 0, 0];
     setGrid(g); setAllies(a); setBoss(b);
     setBossAnim("idle"); setBossSkillEffect("none");
     setCurrentAllyIdx(0); setStrokesThisTurn(0);
@@ -636,6 +732,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setFeverSecsLeft(0); setFeverTimerPct(0);
     setAttackEvents([]); setCombatHits([]);
     setBlockBreakEvent(null);
+    setAllySkillGauges([0, 0, 0]);
   }, [stopFeverTimer]);
 
   const value: GameContextType = {
@@ -645,7 +742,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     damageFloats, comboCount,
     feverGauge, isFever, feverSecsLeft, feverTimerPct,
     attackEvents, combatHits, blockBreakEvent,
-    startLink, extendLink, endLink, handleBombTap, resetGame,
+    allySkillGauges,
+    startLink, extendLink, endLink, handleBombTap, useAllySkill, resetGame,
   };
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
