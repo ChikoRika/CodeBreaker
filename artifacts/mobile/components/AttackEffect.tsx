@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, Dimensions, StyleSheet, Text, View } from "react-native";
-import { AttackEvent, Element } from "@/context/GameContext";
-import { ALLIES } from "@/components/AllyStrip";
+import { AttackEvent, Element, ALLY_DEFS } from "@/context/GameContext";
 
 const { width: W, height: H } = Dimensions.get("window");
 
@@ -26,7 +25,7 @@ const ALLY_Y = H * 0.42;
 
 function Projectile({ event, index }: { event: AttackEvent; index: number }) {
   const fx = ELEMENT_FX[event.element] ?? ELEMENT_FX.fire;
-  const allyIndex = ALLIES.findIndex((a) => a.element === event.element);
+  const allyIndex = ALLY_DEFS.findIndex((a) => a.element === event.element);
   const startX = allyIndex >= 0 ? ALLY_X_POSITIONS[allyIndex] : W * 0.5;
 
   const x = useRef(new Animated.Value(startX)).current;
