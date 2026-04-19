@@ -162,6 +162,15 @@ function Portrait({
         <Text style={styles.portraitEmoji}>{ally.emoji}</Text>
         <Text style={[styles.portraitLabel, { color: ally.textColor }]}>{ally.label}</Text>
 
+        {/* HP bar overlaid at bottom of portrait */}
+        <View style={styles.hpOverlayBg}>
+          <Animated.View style={[styles.hpOverlayFill, {
+            backgroundColor: hpColor,
+            width: hpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+          }]} />
+          <Text style={styles.hpOverlayText}>{isDead ? "전사" : hpNum}</Text>
+        </View>
+
         {isDead && (
           <View style={styles.deadX}>
             <Text style={styles.deadXText}>✕</Text>
@@ -177,19 +186,6 @@ function Portrait({
         {isCurrentTurn && (
           <View style={[styles.turnDot, { backgroundColor: ally.borderColor }]} />
         )}
-      </View>
-
-      {/* HP bar + number */}
-      <View style={styles.hpBarContainer}>
-        <View style={styles.allyHpBg}>
-          <Animated.View style={[styles.allyHpFill, {
-            backgroundColor: hpColor,
-            width: hpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-          }]} />
-        </View>
-        <Text style={[styles.hpNum, { color: isDead ? "#EF4444" : "#555577" }]}>
-          {isDead ? "전사" : hpNum}
-        </Text>
       </View>
     </Animated.View>
   );
@@ -298,24 +294,24 @@ const styles = StyleSheet.create({
     width: 6, height: 6,
     borderRadius: 3,
   },
-  hpBarContainer: {
-    width: PORTRAIT_W,
-    gap: 2,
-  },
-  allyHpBg: {
-    width: "100%",
-    height: 7,
-    backgroundColor: "#E5E7EB",
-    borderRadius: 4,
+  hpOverlayBg: {
+    position: "absolute",
+    bottom: 0, left: 0, right: 0,
+    height: 16,
+    backgroundColor: "rgba(0,0,0,0.38)",
     overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  allyHpFill: {
-    height: "100%",
-    borderRadius: 4,
+  hpOverlayFill: {
+    position: "absolute",
+    left: 0, top: 0, bottom: 0,
   },
-  hpNum: {
-    fontSize: 9,
-    fontWeight: "700",
-    textAlign: "center",
+  hpOverlayText: {
+    fontSize: 8,
+    fontWeight: "900",
+    color: "#ffffff",
+    letterSpacing: 0.3,
+    zIndex: 1,
   },
 });

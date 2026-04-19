@@ -89,26 +89,17 @@ function RageBar({ current, max }: { current: number; max: number }) {
 
 export default function BattleArea() {
   const insets  = useSafeAreaInsets();
-  const { boss, bossAnim, score, turn, comboCount } = useGame();
+  const { boss, bossAnim, score } = useGame();
   const topPad  = Platform.OS === "web" ? 67 : insets.top;
 
   return (
     <View style={[styles.container, { paddingTop: topPad + 4 }]}>
-      {/* Score / Turn / Combo row */}
+      {/* Score row */}
       <View style={styles.topBar}>
         <View>
           <Text style={styles.statLabel}>SCORE</Text>
           <Text style={styles.statValue}>{score.toLocaleString()}</Text>
         </View>
-        <View style={{ alignItems: "center" }}>
-          <Text style={styles.statLabel}>TURN</Text>
-          <Text style={styles.statValue}>{turn}</Text>
-        </View>
-        {comboCount > 1 && (
-          <View style={styles.comboBadge}>
-            <Text style={styles.comboText}>COMBO ×{comboCount}</Text>
-          </View>
-        )}
       </View>
 
       {/* Boss section */}
@@ -165,17 +156,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     color: "#1A1A2E",
     fontWeight: "800",
-  },
-  comboBadge: {
-    backgroundColor: "#7C3AED",
-    borderRadius: 10,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-  },
-  comboText: {
-    color: "#fff",
-    fontWeight: "800",
-    fontSize: 11,
   },
   bossSection: {
     flex: 1,

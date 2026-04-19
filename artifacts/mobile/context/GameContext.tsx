@@ -70,7 +70,7 @@ export type BossSkillEffect = "none" | "tenjikaibaku";
 export const GRID_COLS        = 6;
 export const GRID_ROWS        = 5;
 export const FEVER_MAX        = 100;
-export const FEVER_DURATION   = 8;
+export const FEVER_BASE_MS    = 5000;
 export const STROKES_PER_TURN = 3;
 
 // ─── Ally definitions (visual + stats) ───────────────────────────────────────
@@ -122,7 +122,7 @@ export type GameContextType = {
   comboCount:      number;
   feverGauge:      number;
   isFever:         boolean;
-  feverTurnsLeft:  number;
+  feverSecsLeft:   number;
   attackEvents:    AttackEvent[];
   startLink:       (row: number, col: number) => void;
   extendLink:      (row: number, col: number) => void;
@@ -239,10 +239,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [isLinking,       setIsLinking]       = useState(false);
   const [damageFloats,    setDamageFloats]    = useState<DamageFloat[]>([]);
   const [comboCount,      setComboCount]      = useState(0);
-  const [feverGauge,      setFeverGauge]      = useState(0);
-  const [isFever,         setIsFever]         = useState(false);
-  const [feverTurnsLeft,  setFeverTurnsLeft]  = useState(0);
-  const [attackEvents,    setAttackEvents]    = useState<AttackEvent[]>([]);
+  const [feverGauge,    setFeverGauge]    = useState(0);
+  const [isFever,       setIsFever]       = useState(false);
+  const [feverSecsLeft, setFeverSecsLeft] = useState(0);
+  const [attackEvents,  setAttackEvents]  = useState<AttackEvent[]>([]);
 
   // Synchronous refs
   const gridRef            = useRef(grid);
@@ -252,7 +252,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const isLinkingRef       = useRef(false);
   const isFeverRef         = useRef(false);
   const feverGaugeRef      = useRef(0);
-  const feverTurnsRef      = useRef(0);
+  const feverTimerMsRef    = useRef(0);
+  const feverIntervalRef   = useRef<ReturnType<typeof setInterval> | null>(null);
   const currentAllyIdxRef  = useRef(0);
   const strokesThisTurnRef = useRef(0);
   const floatCounter       = useRef(0);
@@ -276,17 +277,43 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setAttackEvents((p) => p.filter((x) => x.id !== id)), 1500);
   }, []);
 
-  // ─── Fever ───────────────────────────────────────────────────────────────
+  // ─── Fever (time-based) ──────────────────────────────────────────────────
+
+  const stopFeverTimer = useCallback(() => {
+    if (feverIntervalRef.current) {
+      clearInterval(feverIntervalRef.current);
+      feverIntervalRef.current = null;
+    }
+  }, []);
+
+  const startFeverTimer = useCallback(() => {
+    stopFeverTimer();
+    feverIntervalRef.current = setInterval(() => {
+      feverTimerMsRef.current -= 100;
+      if (feverTimerMsRef.current <= 0) {
+        feverTimerMsRef.current = 0;
+        stopFeverTimer();
+        isFeverRef.current    = false;
+        feverGaugeRef.current = 0;
+        setIsFever(false);
+        setFeverGauge(0);
+        setFeverSecsLeft(0);
+      } else {
+        setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
+      }
+    }, 100);
+  }, [stopFeverTimer]);
 
   const activateFever = useCallback(() => {
-    isFeverRef.current    = true;
-    feverGaugeRef.current = 0;
-    feverTurnsRef.current = FEVER_DURATION;
+    isFeverRef.current      = true;
+    feverGaugeRef.current   = 0;
+    feverTimerMsRef.current = FEVER_BASE_MS;
     setIsFever(true);
     setFeverGauge(0);
-    setFeverTurnsLeft(FEVER_DURATION);
+    setFeverSecsLeft(Math.ceil(FEVER_BASE_MS / 1000));
     syncGrid(makeFeverGrid());
-  }, []);
+    startFeverTimer();
+  }, [startFeverTimer]);
 
   // ─── Rage increase (called once per attack stroke) ───────────────────────
 
@@ -436,37 +463,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const afterGravity = applyGravityAndFill(newGrid, isFeverRef.current);
     syncGrid(afterGravity);
 
+    // ── Attack: current turn ally attacks for all non-heal colors ────────────
     let isAttackStroke = false;
 
     if (element === "heal") {
       // Green: heal ALL allies 1,500 per block
       healAllAllies(1500 * blockCount);
 
-    } else if (element === "light") {
-      // Yellow: ALL alive allies attack boss
-      const aliveAllies = alliesRef.current.filter((al) => al.hp > 0);
-      const coeff = calcCoeff(color, blockCount);
-      let totalDmg = 0;
-      for (const al of aliveAllies) {
-        const dmg = calcDamage(al.atk, coeff, bossRef.current.def);
-        totalDmg += dmg;
-        addAttackEvent(al.element, dmg);
-      }
-      if (totalDmg > 0) {
-        setBossAnim("hit");
-        setTimeout(() => setBossAnim("idle"), 450);
-        const nb = { ...bossRef.current, hp: Math.max(0, bossRef.current.hp - totalDmg) };
-        syncBoss(nb);
-      }
-      isAttackStroke = true;
-
     } else {
-      // Red / Blue / Purple: current ally attacks boss
+      // All other colors: current turn ally attacks using that color's coefficient
       const ally = alliesRef.current[currentAllyIdxRef.current];
       if (ally && ally.hp > 0) {
         const coeff = calcCoeff(color, blockCount);
         const dmg   = calcDamage(ally.atk, coeff, bossRef.current.def);
-        damageBoss(dmg, element);
+        damageBoss(dmg, ally.element);
       }
       isAttackStroke = true;
     }
@@ -478,18 +488,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setComboCount((c) => c + 1);
     setTurn((t) => t + 1);
 
-    // Fever gauge
-    const fi = blockCount * mergeLevel * 4;
-    const ng = Math.min(FEVER_MAX, feverGaugeRef.current + fi);
-    feverGaugeRef.current = ng;
-    setFeverGauge(ng);
-    if (ng >= FEVER_MAX && !isFeverRef.current) activateFever();
-
+    // Fever gauge (outside fever) / time extension (inside fever)
     if (isFeverRef.current) {
-      const nt = feverTurnsRef.current - 1;
-      feverTurnsRef.current = nt;
-      setFeverTurnsLeft(nt);
-      if (nt <= 0) { isFeverRef.current = false; setIsFever(false); }
+      // Add 0.3s per block cleared during fever
+      feverTimerMsRef.current = Math.min(
+        feverTimerMsRef.current + blockCount * 300,
+        15000 // cap at 15 seconds
+      );
+      setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
+    } else {
+      const fi = blockCount * mergeLevel * 4;
+      const ng = Math.min(FEVER_MAX, feverGaugeRef.current + fi);
+      feverGaugeRef.current = ng;
+      setFeverGauge(ng);
+      if (ng >= FEVER_MAX) activateFever();
     }
 
     // Advance stroke / turn
@@ -510,7 +522,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       strokesThisTurnRef.current = newStrokes;
       setStrokesThisTurn(newStrokes);
     }
-  }, [damageBoss, healAllAllies, increaseRage, addAttackEvent, activateFever]);
+  }, [damageBoss, healAllAllies, increaseRage, activateFever]);
 
   // ─── Bomb ─────────────────────────────────────────────────────────────────
 
@@ -542,7 +554,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const dmg   = ally?.hp > 0
         ? calcDamage(ally.atk, coeff, bossRef.current.def)
         : attackBlocks * 12;
-      damageBoss(dmg, COLOR_ELEMENT[cell.color] === "heal" ? "fire" : COLOR_ELEMENT[cell.color]);
+      const allyEl = ally?.hp > 0 ? ally.element : "fire" as Element;
+      damageBoss(dmg, allyEl);
       addFloat(dmg, "blast");
       increaseRage();
     }
@@ -551,10 +564,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setScore((s) => s + count * 20);
     setTurn((t) => t + 1);
 
-    const fg = Math.min(FEVER_MAX, feverGaugeRef.current + count * 5);
-    feverGaugeRef.current = fg;
-    setFeverGauge(fg);
-    if (fg >= FEVER_MAX && !isFeverRef.current) activateFever();
+    if (isFeverRef.current) {
+      feverTimerMsRef.current = Math.min(feverTimerMsRef.current + count * 300, 15000);
+      setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
+    } else {
+      const fg = Math.min(FEVER_MAX, feverGaugeRef.current + count * 5);
+      feverGaugeRef.current = fg;
+      setFeverGauge(fg);
+      if (fg >= FEVER_MAX) activateFever();
+    }
 
     const newStrokes = strokesThisTurnRef.current + 1;
     if (newStrokes >= STROKES_PER_TURN) {
@@ -591,16 +609,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setComboCount(0);
     setFeverGauge(0); feverGaugeRef.current = 0;
     setIsFever(false); isFeverRef.current = false;
-    setFeverTurnsLeft(0); feverTurnsRef.current = 0;
+    setFeverSecsLeft(0); feverTimerMsRef.current = 0; stopFeverTimer();
     setAttackEvents([]);
-  }, []);
+  }, [stopFeverTimer]);
 
   return (
     <GameContext.Provider value={{
       grid, allies, boss, bossAnim, bossSkillEffect,
       currentAllyIdx, strokesThisTurn,
       score, turn, linkPath, isLinking,
-      damageFloats, comboCount, feverGauge, isFever, feverTurnsLeft,
+      damageFloats, comboCount, feverGauge, isFever, feverSecsLeft,
       attackEvents,
       startLink, extendLink, endLink, handleBombTap, resetGame,
     }}>

@@ -159,11 +159,28 @@ function GameUI() {
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
   const {
-    resetGame, allies, boss, isFever, attackEvents, bossSkillEffect,
+    resetGame, allies, boss, isFever, attackEvents, bossSkillEffect, comboCount,
   } = useGame();
 
   const [lastAttackElement, setLastAttackElement] = useState<Element | null>(null);
   const attackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const comboFlash = useRef(new Animated.Value(1)).current;
+  const comboLoopRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    if (comboCount > 1 && isFever) {
+      comboLoopRef.current?.stop();
+      comboLoopRef.current = Animated.loop(Animated.sequence([
+        Animated.timing(comboFlash, { toValue: 0.3, duration: 130, useNativeDriver: true }),
+        Animated.timing(comboFlash, { toValue: 1,   duration: 130, useNativeDriver: true }),
+      ]));
+      comboLoopRef.current.start();
+    } else {
+      comboLoopRef.current?.stop();
+      comboFlash.setValue(1);
+    }
+    return () => comboLoopRef.current?.stop();
+  }, [comboCount, isFever]);
 
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
   const bossDead  = boss.hp <= 0;
@@ -177,6 +194,14 @@ function GameUI() {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background, paddingBottom: bottomPad }]}>
+      {/* Combo badge — centered at top, visible when combo > 1 */}
+      {comboCount > 1 && (
+        <Animated.View style={[styles.comboCenterBadge, { opacity: comboFlash }]}
+          pointerEvents="none">
+          <Text style={styles.comboCenterText}>COMBO ×{comboCount}</Text>
+        </Animated.View>
+      )}
+
       {/* Battle section */}
       <View style={styles.battleSection}>
         <BattleArea />
@@ -243,8 +268,8 @@ const styles = StyleSheet.create({
   },
   battleSection: {
     flex: 4,
-    minHeight: 160,
-    maxHeight: 230,
+    minHeight: 180,
+    maxHeight: 260,
   },
   divider: {
     height: 2,
@@ -252,6 +277,27 @@ const styles = StyleSheet.create({
   },
   puzzleSection: {
     flex: 5,
+  },
+
+  // Combo center badge
+  comboCenterBadge: {
+    position: "absolute",
+    top: 54,
+    alignSelf: "center",
+    zIndex: 500,
+    backgroundColor: "#7C3AED",
+    borderRadius: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 5,
+    borderWidth: 2,
+    borderColor: "#DDD6FE",
+    alignItems: "center",
+  },
+  comboCenterText: {
+    color: "#fff",
+    fontWeight: "900",
+    fontSize: 14,
+    letterSpacing: 1,
   },
 
   // 천지개벽

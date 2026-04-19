@@ -181,12 +181,14 @@ function LinkLine({ path }: { path: [number, number][] }) {
 
 // ─── Fever gauge ──────────────────────────────────────────────────────────────
 
-function FeverGauge({ gauge, isFever, turnsLeft }: {
-  gauge: number; isFever: boolean; turnsLeft: number;
+function FeverGauge({ gauge, isFever, secsLeft }: {
+  gauge: number; isFever: boolean; secsLeft: number;
 }) {
-  const pct    = gauge / FEVER_MAX;
-  const anim   = useRef(new Animated.Value(pct)).current;
-  const pulseOp = useRef(new Animated.Value(1)).current;
+  const pct      = gauge / FEVER_MAX;
+  const anim     = useRef(new Animated.Value(pct)).current;
+  const pulseOp  = useRef(new Animated.Value(1)).current;
+  const neonOp   = useRef(new Animated.Value(0)).current;
+  const neonLoop = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     Animated.timing(anim, { toValue: pct, duration: 300, useNativeDriver: false }).start();
@@ -195,30 +197,46 @@ function FeverGauge({ gauge, isFever, turnsLeft }: {
   useEffect(() => {
     if (isFever) {
       const loop = Animated.loop(Animated.sequence([
-        Animated.timing(pulseOp, { toValue: 0.4, duration: 400, useNativeDriver: true }),
-        Animated.timing(pulseOp, { toValue: 1,   duration: 400, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 0.4, duration: 200, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 1,   duration: 200, useNativeDriver: true }),
       ]));
       loop.start();
-      return () => loop.stop();
+
+      neonLoop.current = Animated.loop(Animated.sequence([
+        Animated.timing(neonOp, { toValue: 1,    duration: 90, useNativeDriver: true }),
+        Animated.timing(neonOp, { toValue: 0.15, duration: 90, useNativeDriver: true }),
+      ]));
+      neonLoop.current.start();
+
+      return () => { loop.stop(); neonLoop.current?.stop(); };
     }
     pulseOp.setValue(1);
+    neonOp.setValue(0);
   }, [isFever]);
 
   return (
     <View style={styles.gaugeRow}>
       <Text style={[styles.gaugeLabel, { color: isFever ? "#FF8800" : "#8B69E6" }]}>
-        {isFever ? `🔥 ${turnsLeft}턴` : "FEVER"}
+        {isFever ? `🔥 ${secsLeft}초` : "FEVER"}
       </Text>
-      <View style={styles.gaugeBg}>
-        <Animated.View style={[styles.gaugeFill, {
-          backgroundColor: isFever ? "#FF8800" : "#8B69E6",
-          width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-          opacity: isFever ? pulseOp : 1,
-        }]} />
-        {[20, 40, 60, 80].map((p) => (
-          <View key={p} style={[styles.gaugeTick, { left: `${p}%` as any }]} />
-        ))}
+
+      {/* Gauge bar with neon border overlay when fever */}
+      <View style={styles.gaugeWrap}>
+        {isFever && (
+          <Animated.View style={[styles.neonGaugeBorder, { opacity: neonOp }]} />
+        )}
+        <View style={styles.gaugeBg}>
+          <Animated.View style={[styles.gaugeFill, {
+            backgroundColor: isFever ? "#FF8800" : "#8B69E6",
+            width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+            opacity: isFever ? pulseOp : 1,
+          }]} />
+          {[20, 40, 60, 80].map((p) => (
+            <View key={p} style={[styles.gaugeTick, { left: `${p}%` as any }]} />
+          ))}
+        </View>
       </View>
+
       {isFever && (
         <Animated.Text style={[styles.feverTag, { opacity: pulseOp }]}>FEVER!</Animated.Text>
       )}
@@ -255,7 +273,7 @@ export default function PuzzleGrid({ onAttack }: {
   onAttack?: (element: Element) => void;
 }) {
   const {
-    grid, linkPath, isLinking, feverGauge, isFever, feverTurnsLeft,
+    grid, linkPath, isLinking, feverGauge, isFever, feverSecsLeft,
     startLink, extendLink, endLink, handleBombTap, attackEvents,
   } = useGame();
 
@@ -423,7 +441,7 @@ export default function PuzzleGrid({ onAttack }: {
       </View>
 
       {/* Fever gauge */}
-      <FeverGauge gauge={feverGauge} isFever={isFever} turnsLeft={feverTurnsLeft} />
+      <FeverGauge gauge={feverGauge} isFever={isFever} secsLeft={feverSecsLeft} />
     </View>
   );
 }
@@ -549,6 +567,18 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 1.2,
     width: 64,
+  },
+  gaugeWrap: {
+    flex: 1,
+    position: "relative",
+  },
+  neonGaugeBorder: {
+    position: "absolute",
+    top: -4, bottom: -4, left: -4, right: -4,
+    borderRadius: 9,
+    borderWidth: 3,
+    borderColor: "#FF8800",
+    zIndex: 2,
   },
   gaugeBg: {
     flex: 1,
