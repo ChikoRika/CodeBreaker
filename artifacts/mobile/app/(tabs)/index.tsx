@@ -17,7 +17,7 @@ import { getMasterVolume, setMasterVolume } from "@/utils/SoundManager";
 import { playHomeBGM, setBGMVolume, getBGMVolume } from "@/utils/AudioManager";
 
 const { width: W, height: H } = Dimensions.get("window");
-const BG_IMAGE = require("@/assets/images/home_bg.png");
+const LOGO_IMAGE = require("@/assets/images/home_logo.png");
 
 const NAV_ITEMS = [
   { label: "연구",  icon: "🔬" },
@@ -175,8 +175,6 @@ export default function HomeScreen() {
 
   return (
     <View style={[styles.container, { paddingTop: topPad }]}>
-      {/* Background image */}
-      <Image source={BG_IMAGE} style={StyleSheet.absoluteFill} resizeMode="cover" />
 
       {/* Top-right buttons */}
       <View style={styles.topRight}>
@@ -188,11 +186,14 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Center logo */}
+      {/* Center logo image */}
       <View style={styles.centerArea}>
-        <Animated.View style={{ transform: [{ scale: logoScale }], opacity: logoOp }}>
-          <Text style={styles.logoTitle}>⚔️ BATTLE PUZZLE</Text>
-          <Text style={styles.logoSub}>던전을 정복하라!</Text>
+        <Animated.View style={{ transform: [{ scale: logoScale }], opacity: logoOp, width: "100%" }}>
+          <Image
+            source={LOGO_IMAGE}
+            style={styles.logoImage}
+            resizeMode="contain"
+          />
         </Animated.View>
       </View>
 
@@ -225,7 +226,7 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
+  container: { flex: 1, backgroundColor: "#FFFFFF" },
   topRight: {
     position: "absolute",
     top: Platform.OS === "web" ? 48 : 52,
@@ -235,10 +236,10 @@ const styles = StyleSheet.create({
   },
   iconBtn: {
     width: 42, height: 42,
-    backgroundColor: "rgba(255,255,255,0.9)",
+    backgroundColor: "rgba(255,255,255,0.95)",
     borderRadius: 12,
     alignItems: "center", justifyContent: "center",
-    borderWidth: 1.5, borderColor: "rgba(0,0,0,0.08)",
+    borderWidth: 1.5, borderColor: "rgba(0,0,0,0.10)",
     shadowColor: "#000", shadowRadius: 6, shadowOpacity: 0.12, elevation: 4,
   },
   iconBtnText: { fontSize: 20 },
@@ -246,24 +247,18 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 24,
+    paddingHorizontal: 16,
   },
-  logoTitle: {
-    fontSize: 32, fontWeight: "900", color: "#1A1A3E",
-    textAlign: "center", letterSpacing: 2,
-    textShadowColor: "rgba(255,255,255,0.9)",
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
-  },
-  logoSub: {
-    fontSize: 14, fontWeight: "700", color: "#445577",
-    textAlign: "center", marginTop: 6, letterSpacing: 0.8,
+  logoImage: {
+    width: "100%",
+    aspectRatio: 16 / 9,
   },
   contentArea: {
-    backgroundColor: "rgba(255,255,255,0.97)",
+    backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 28, borderTopRightRadius: 28,
     paddingTop: 10, paddingHorizontal: 14, paddingBottom: 24, gap: 10,
-    shadowColor: "#000", shadowRadius: 12, shadowOpacity: 0.14, elevation: 8,
+    borderTopWidth: 1, borderTopColor: "#EEEEF5",
+    shadowColor: "#000", shadowRadius: 8, shadowOpacity: 0.06, elevation: 4,
   },
   waveBar: {
     width: 40, height: 4, borderRadius: 2,
