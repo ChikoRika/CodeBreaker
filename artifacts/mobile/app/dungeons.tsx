@@ -13,11 +13,11 @@ import {
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-const { width: W } = Dimensions.get("window");
+const { width: W, height: H } = Dimensions.get("window");
 const BG_IMAGE = require("@/assets/images/home_bg.png");
 
-const CARD_W = W * 0.62;
-const CARD_H = CARD_W * 1.25;
+const CARD_W = Math.min(W * 0.62, 240);
+const CARD_H = Math.min(CARD_W * 1.3, H * 0.52);
 
 interface Dungeon {
   id: number;
@@ -223,15 +223,15 @@ const styles = StyleSheet.create({
   },
   backBtnTxt: { fontSize: 13, fontWeight: "700", color: "#2233AA" },
   headerTitle: { fontSize: 20, fontWeight: "900", color: "#1A1A3E" },
-  // Cards container — flex:1 to fill remaining space, centered vertically
   cardSection: {
     flex: 1,
     justifyContent: "center",
-    gap: 14,
+    paddingTop: "8%",
+    gap: 16,
   },
   subtitle: { textAlign: "center", fontSize: 13, color: "#556677", fontWeight: "600" },
-  scroll: { flexShrink: 1 },
-  scrollContent: { paddingHorizontal: 24, gap: 16, paddingBottom: 8 },
+  scroll: { height: CARD_H + 24, flexGrow: 0 },
+  scrollContent: { paddingHorizontal: 28, gap: 16, alignItems: "center" },
   card: {
     width: CARD_W,
     height: CARD_H,
