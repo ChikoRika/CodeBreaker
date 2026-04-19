@@ -92,8 +92,8 @@ function FloatItem({ float }: { float: { id: string; value: number; type: string
   const alpha = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     Animated.parallel([
-      Animated.timing(rise,  { toValue: -80, duration: 1100, useNativeDriver: true }),
-      Animated.sequence([Animated.delay(500), Animated.timing(alpha, { toValue: 0, duration: 600, useNativeDriver: true })]),
+      Animated.timing(rise,  { toValue: -120, duration: 1300, useNativeDriver: true }),
+      Animated.sequence([Animated.delay(600), Animated.timing(alpha, { toValue: 0, duration: 700, useNativeDriver: true })]),
     ]).start();
   }, []);
   const color  = float.type === "blast" ? "#F59E0B" : float.type === "heal" ? "#22C55E" : "#EF4444";
@@ -120,6 +120,8 @@ function GameUI() {
 
   const shakeX         = useRef(new Animated.Value(0)).current;
   const shakeY         = useRef(new Animated.Value(0)).current;
+  const bossFlash      = useRef(new Animated.Value(0)).current;
+  const allyFlash      = useRef(new Animated.Value(0)).current;
   const lastShakeHitId = useRef<string | null>(null);
 
   useEffect(() => {
@@ -127,19 +129,36 @@ function GameUI() {
     const latest = combatHits[combatHits.length - 1];
     if (latest.id === lastShakeHitId.current) return;
     lastShakeHitId.current = latest.id;
+
     const ix = latest.strong ? 18 : latest.targetType === "ally" ? 13 : 7;
     const iy = latest.strong ? 10 : 4;
+
     Animated.sequence([
-      Animated.timing(shakeX, { toValue:  ix,       duration: 35, useNativeDriver: true }),
-      Animated.timing(shakeX, { toValue: -ix,       duration: 35, useNativeDriver: true }),
-      Animated.timing(shakeX, { toValue:  ix * 0.5, duration: 25, useNativeDriver: true }),
-      Animated.timing(shakeX, { toValue: 0,         duration: 25, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue:  ix,       duration: 40, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: -ix,       duration: 40, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue:  ix * 0.5, duration: 30, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: 0,         duration: 30, useNativeDriver: true }),
     ]).start();
     Animated.sequence([
-      Animated.timing(shakeY, { toValue:  iy, duration: 40, useNativeDriver: true }),
-      Animated.timing(shakeY, { toValue: -iy, duration: 40, useNativeDriver: true }),
-      Animated.timing(shakeY, { toValue: 0,   duration: 30, useNativeDriver: true }),
+      Animated.timing(shakeY, { toValue:  iy, duration: 45, useNativeDriver: true }),
+      Animated.timing(shakeY, { toValue: -iy, duration: 45, useNativeDriver: true }),
+      Animated.timing(shakeY, { toValue: 0,   duration: 35, useNativeDriver: true }),
     ]).start();
+
+    // Boss hit → white flash on battle area
+    // Ally hit → red flash on ally+puzzle area
+    if (latest.targetType === "boss") {
+      Animated.sequence([
+        Animated.timing(bossFlash, { toValue: 0.55, duration: 70, useNativeDriver: true }),
+        Animated.timing(bossFlash, { toValue: 0,    duration: 450, useNativeDriver: true }),
+      ]).start();
+    } else {
+      const strength = latest.strong ? 0.6 : 0.4;
+      Animated.sequence([
+        Animated.timing(allyFlash, { toValue: strength, duration: 70, useNativeDriver: true }),
+        Animated.timing(allyFlash, { toValue: 0,         duration: 500, useNativeDriver: true }),
+      ]).start();
+    }
   }, [combatHits]);
 
   useEffect(() => {
@@ -152,6 +171,7 @@ function GameUI() {
   }, []);
 
   const prevFever = useRef(false);
+
   useEffect(() => {
     if (isFever && !prevFever.current) playFeverStart();
     prevFever.current = isFever;
@@ -167,7 +187,7 @@ function GameUI() {
   const handleAttack = (element: Element) => {
     setLastAttackElement(element);
     if (attackTimeoutRef.current) clearTimeout(attackTimeoutRef.current);
-    attackTimeoutRef.current = setTimeout(() => setLastAttackElement(null), 600);
+    attackTimeoutRef.current = setTimeout(() => setLastAttackElement(null), 750);
   };
 
   return (
@@ -176,10 +196,26 @@ function GameUI() {
       paddingBottom: bottomPad,
       transform: [{ translateX: shakeX }, { translateY: shakeY }],
     }]}>
-      <View style={styles.battleSection}><BattleArea /></View>
-      <AllyStrip attackingElement={lastAttackElement} />
-      <View style={[styles.divider, { backgroundColor: isFever ? "#FF8800" : colors.border }]} />
-      <View style={styles.puzzleSection}><PuzzleGrid onAttack={handleAttack} /></View>
+      {/* Boss area with flash overlay */}
+      <View style={styles.battleSection}>
+        <BattleArea />
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: "#FFFFFF", opacity: bossFlash, zIndex: 50 }]}
+        />
+      </View>
+
+      {/* Ally strip + puzzle with flash overlay */}
+      <View style={styles.allyPuzzleWrap}>
+        <AllyStrip attackingElement={lastAttackElement} />
+        <View style={[styles.divider, { backgroundColor: isFever ? "#FF8800" : colors.border }]} />
+        <View style={styles.puzzleSection}><PuzzleGrid onAttack={handleAttack} /></View>
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: "#FF3333", opacity: allyFlash, zIndex: 50 }]}
+        />
+      </View>
+
       <AttackProjectileOverlay />
       <CombatEffectsOverlay />
       <FeverEffect />
@@ -190,11 +226,12 @@ function GameUI() {
             {bossDead ? "VICTORY!" : "GAME OVER"}
           </Text>
           <Text style={styles.endSub}>{bossDead ? "보스를 물리쳤습니다!" : "아군이 전멸했습니다..."}</Text>
-          <TouchableOpacity style={[styles.retryBtn, { backgroundColor: colors.primary }]} onPress={resetGame} activeOpacity={0.8}>
-            <Text style={styles.retryText}>다시 하기</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()} activeOpacity={0.8}>
-            <Text style={styles.backBtnText}>← 던전으로 돌아가기</Text>
+          <TouchableOpacity
+            style={styles.confirmBtn}
+            onPress={() => router.replace("/dungeon-move" as any)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.confirmBtnText}>확인</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -213,9 +250,10 @@ export default function BattleScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  battleSection: { flex: 4, minHeight: 180, maxHeight: 260 },
+  battleSection: { flex: 4, minHeight: 180, maxHeight: 260, position: "relative" },
+  allyPuzzleWrap: { flex: 5, position: "relative", overflow: "hidden" },
   divider: { height: 2, marginHorizontal: 10 },
-  puzzleSection: { flex: 5 },
+  puzzleSection: { flex: 1 },
   tenjiWrap: { zIndex: 999, alignItems: "center", justifyContent: "center" },
   tenjiTextWrap: { alignItems: "center", gap: 6 },
   tenjiLabel: { color: "rgba(255,220,220,0.9)", fontSize: 13, fontWeight: "700", letterSpacing: 3 },
@@ -224,13 +262,21 @@ const styles = StyleSheet.create({
   tenjiLightning: { position: "absolute", fontSize: 80 },
   tenjiLightningL: { left: W * 0.05, top: H * 0.28 },
   tenjiLightningR: { right: W * 0.05, top: H * 0.28 },
-  endOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(255,255,255,0.94)", alignItems: "center", justifyContent: "center", gap: 14, zIndex: 1000 },
+  endOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(255,255,255,0.96)",
+    alignItems: "center", justifyContent: "center",
+    gap: 18, zIndex: 1000,
+  },
   endTitle: { fontSize: 44, fontWeight: "900", letterSpacing: 4 },
   endSub: { color: "#666677", fontSize: 15, fontWeight: "500" },
-  retryBtn: { paddingHorizontal: 40, paddingVertical: 14, borderRadius: 14, marginTop: 8 },
-  retryText: { color: "#fff", fontWeight: "800", fontSize: 18 },
-  backBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10, backgroundColor: "#F0F0F8", marginTop: 4 },
-  backBtnText: { color: "#556677", fontWeight: "700", fontSize: 13 },
-  floatWrap: { position: "absolute", left: "35%", top: "30%", zIndex: 900 },
-  floatText: { fontSize: 24, fontWeight: "900" },
+  confirmBtn: {
+    backgroundColor: "#6C3AED",
+    paddingHorizontal: 60, paddingVertical: 16,
+    borderRadius: 16, marginTop: 8,
+    shadowColor: "#6C3AED", shadowRadius: 12, shadowOpacity: 0.4, elevation: 6,
+  },
+  confirmBtnText: { color: "#FFFFFF", fontWeight: "900", fontSize: 20, letterSpacing: 1 },
+  floatWrap: { position: "absolute", left: "30%", top: "25%", zIndex: 900 },
+  floatText: { fontSize: 48, fontWeight: "900" },
 });

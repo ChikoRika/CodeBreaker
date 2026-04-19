@@ -33,12 +33,13 @@ const CELL_H = Math.floor(
 const CELL_SIZE     = Math.min(CELL_W, CELL_H);
 const BORDER_RADIUS = Math.round(CELL_SIZE * 0.22);
 
+// ─── Reverted soft/jewel-tone palette (no glass) ──────────────────────────────
 const BLOCK_PALETTE: Record<BlockColor, { base: string; shadow: string; textColor: string }> = {
-  red:    { base: "#FF0033", shadow: "#AA0020", textColor: "#fff" },
-  blue:   { base: "#0055FF", shadow: "#003DBB", textColor: "#fff" },
-  green:  { base: "#00BB44", shadow: "#007A2C", textColor: "#fff" },
-  yellow: { base: "#FFBB00", shadow: "#CC8800", textColor: "#111" },
-  purple: { base: "#9900EE", shadow: "#6500A0", textColor: "#fff" },
+  red:    { base: "#FF4B7E", shadow: "#CC2A5B", textColor: "#fff" },
+  blue:   { base: "#2BC5E8", shadow: "#1890AA", textColor: "#fff" },
+  green:  { base: "#3DCCA8", shadow: "#1F9980", textColor: "#fff" },
+  yellow: { base: "#FFD03A", shadow: "#CCAA00", textColor: "#111" },
+  purple: { base: "#8B69E6", shadow: "#5A3DB0", textColor: "#fff" },
 };
 
 // ─── Sparkle ring on selected blocks ─────────────────────────────────────────
@@ -83,7 +84,6 @@ function BlockCell({ block, isSelected, isPath }: {
     }
   }, []);
 
-  // Selected = scale up + sparkle
   useEffect(() => {
     Animated.spring(scaleAnim, {
       toValue: isSelected ? 1.14 : isPath ? 1.08 : 1,
@@ -92,7 +92,6 @@ function BlockCell({ block, isSelected, isPath }: {
     }).start();
   }, [isSelected, isPath]);
 
-  // Bomb pulse
   useEffect(() => {
     if (block.isBomb) {
       const loop = Animated.loop(Animated.sequence([
@@ -115,34 +114,23 @@ function BlockCell({ block, isSelected, isPath }: {
       }]}
       pointerEvents="none"
     >
-      {/* Shadow */}
+      {/* Shadow layer */}
       <View style={[styles.cellShadow, {
         backgroundColor: pal.shadow,
         borderRadius: BORDER_RADIUS,
       }]} />
 
-      {/* Face */}
+      {/* Face — clean, no glass overlays */}
       <View style={[styles.cellFace, {
         backgroundColor: pal.base,
         borderRadius: BORDER_RADIUS,
-        borderColor: block.isBomb ? "#FFD700" : "rgba(255,255,255,0.38)",
+        borderColor: block.isBomb ? "#FFD700" : "rgba(255,255,255,0.42)",
         borderWidth: block.isBomb ? 2.5 : 1.5,
       }]}>
-        {/* Glass bottom darkening */}
-        <View style={[styles.glassBottom, {
-          borderBottomLeftRadius: BORDER_RADIUS,
-          borderBottomRightRadius: BORDER_RADIUS,
-        }]} />
-        {/* Glass top highlight */}
-        <View style={[styles.glassTop, {
-          borderTopLeftRadius: BORDER_RADIUS,
-          borderTopRightRadius: BORDER_RADIUS,
-        }]} />
-        {/* Glass diagonal inner shine */}
-        <View style={styles.glassShine} />
-
         {block.isBomb ? (
           <Text style={styles.bombEmoji}>💣</Text>
+        ) : block.color === "green" ? (
+          <Text style={styles.hpIcon}>💊</Text>
         ) : (
           <Text style={[styles.levelNum, { color: pal.textColor }]}>
             {block.level}
@@ -150,58 +138,106 @@ function BlockCell({ block, isSelected, isPath }: {
         )}
       </View>
 
-      {/* Sparkle ring on selected/path blocks */}
       {(isSelected || isPath) && <SparkleRing />}
     </Animated.View>
   );
 }
 
-// ─── Block break particle effect ─────────────────────────────────────────────
+// ─── Block break: 12 particles + expanding shockwave ring ─────────────────────
 
-const PARTICLE_COUNT = 7;
+const PARTICLE_COUNT = 12;
 
 function BlockBreakEffect({ row, col, color }: { row: number; col: number; color: string }) {
   const anims = useRef(
     Array.from({ length: PARTICLE_COUNT }, () => ({
       xy: new Animated.ValueXY({ x: 0, y: 0 }),
       op: new Animated.Value(1),
-      sc: new Animated.Value(1),
+      sc: new Animated.Value(1.2),
     }))
   ).current;
 
+  const shockwave = useRef(new Animated.Value(0)).current;
+  const shockOp   = useRef(new Animated.Value(0.8)).current;
+  const centerFlash = useRef(new Animated.Value(1)).current;
+
   useEffect(() => {
+    // Particles
     const animations = anims.map((a, i) => {
-      const angle = (Math.PI * 2 * i) / PARTICLE_COUNT - Math.PI / 2;
-      const dist  = CELL_SIZE * (0.55 + (i % 3) * 0.2);
+      const angle = (Math.PI * 2 * i) / PARTICLE_COUNT;
+      const dist  = CELL_SIZE * (0.7 + (i % 3) * 0.22);
       return Animated.parallel([
         Animated.timing(a.xy, {
           toValue: { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist },
-          duration: 380, useNativeDriver: true,
+          duration: 480, useNativeDriver: true,
         }),
-        Animated.timing(a.op, { toValue: 0,   duration: 380, useNativeDriver: true }),
-        Animated.timing(a.sc, { toValue: 0.1, duration: 380, useNativeDriver: true }),
+        Animated.timing(a.op, { toValue: 0,   duration: 480, useNativeDriver: true }),
+        Animated.timing(a.sc, { toValue: 0.1, duration: 480, useNativeDriver: true }),
       ]);
     });
-    Animated.parallel(animations).start();
+
+    // Shockwave ring
+    const ringAnim = Animated.parallel([
+      Animated.timing(shockwave, { toValue: CELL_SIZE * 1.6, duration: 400, useNativeDriver: false }),
+      Animated.timing(shockOp,   { toValue: 0,               duration: 400, useNativeDriver: false }),
+    ]);
+
+    // Center flash
+    const flashAnim = Animated.sequence([
+      Animated.timing(centerFlash, { toValue: 0, duration: 120, useNativeDriver: false }),
+    ]);
+
+    Animated.parallel([...animations, ringAnim, flashAnim]).start();
   }, []);
 
-  const bx = col * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2 - 7;
-  const by = row * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2 - 7;
+  const bx = col * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
+  const by = row * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
 
   return (
     <>
+      {/* Shockwave ring */}
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          left: bx,
+          top: by,
+          width: shockwave,
+          height: shockwave,
+          marginLeft: shockwave.interpolate({ inputRange: [0, CELL_SIZE * 1.6], outputRange: [0, -(CELL_SIZE * 0.8)] }),
+          marginTop:  shockwave.interpolate({ inputRange: [0, CELL_SIZE * 1.6], outputRange: [0, -(CELL_SIZE * 0.8)] }),
+          borderRadius: shockwave,
+          borderWidth: 3,
+          borderColor: color,
+          opacity: shockOp,
+        }}
+      />
+      {/* Center flash */}
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          left: bx - CELL_SIZE * 0.4,
+          top:  by - CELL_SIZE * 0.4,
+          width:  CELL_SIZE * 0.8,
+          height: CELL_SIZE * 0.8,
+          borderRadius: CELL_SIZE * 0.4,
+          backgroundColor: "#FFFFFF",
+          opacity: centerFlash,
+        }}
+      />
+      {/* Particles */}
       {anims.map((a, i) => (
         <Animated.View
           key={i}
           pointerEvents="none"
           style={{
             position: "absolute",
-            left: bx, top: by,
+            left: bx - 7, top: by - 7,
             width: 14, height: 14,
-            backgroundColor: color,
-            borderRadius: 4,
+            backgroundColor: i % 2 === 0 ? color : "#FFFFFF",
+            borderRadius: i % 3 === 0 ? 7 : 2,
             borderWidth: 1.5,
-            borderColor: "rgba(255,255,255,0.6)",
+            borderColor: "rgba(255,255,255,0.5)",
             transform: [
               { translateX: a.xy.x },
               { translateY: a.xy.y },
@@ -269,7 +305,6 @@ function LightningLine({ path }: { path: [number, number][] }) {
         transformOrigin: "0 50%",
       };
 
-      // Outer glow
       segs.push(<View key={`g${si}-${j}`} style={[{
         position: "absolute", left: px, top: py - 5,
         width: slen, height: 10,
@@ -277,7 +312,6 @@ function LightningLine({ path }: { path: [number, number][] }) {
         borderRadius: 5,
       }, style]} />);
 
-      // Electric core
       segs.push(<View key={`c${si}-${j}`} style={[{
         position: "absolute", left: px, top: py - 2,
         width: slen, height: 4,
@@ -285,7 +319,6 @@ function LightningLine({ path }: { path: [number, number][] }) {
         borderRadius: 2,
       }, style]} />);
 
-      // White hot center
       segs.push(<View key={`w${si}-${j}`} style={[{
         position: "absolute", left: px, top: py - 0.5,
         width: slen, height: 1.5,
@@ -295,7 +328,6 @@ function LightningLine({ path }: { path: [number, number][] }) {
       px = cx; py = cy;
     }
 
-    // Node dot at each block center
     segs.push(<View key={`nd${si}`} style={{
       position: "absolute",
       left: x1 - 4, top: y1 - 4,
@@ -329,7 +361,6 @@ function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
     Animated.timing(anim, { toValue: displayPct, duration: 280, useNativeDriver: false }).start();
   }, [displayPct]);
 
-  // Detect fever timer extension (blocks cleared → timer jumps up)
   useEffect(() => {
     if (isFever && feverTimerPct > prevPct.current + 0.01) {
       gainFlash.setValue(1);
@@ -399,7 +430,6 @@ function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
           ))}
         </View>
 
-        {/* Fuse spark at the burn tip */}
         {isFever && (
           <Animated.View style={[styles.fuseSpark, {
             left: `${Math.max(0, Math.min(1, displayPct)) * 100}%` as any,
@@ -448,7 +478,24 @@ export default function PuzzleGrid({ onAttack }: {
   const {
     grid, linkPath, isLinking, feverGauge, isFever, feverSecsLeft, feverTimerPct,
     startLink, extendLink, endLink, handleBombTap, attackEvents, blockBreakEvent,
+    combatHits,
   } = useGame();
+
+  // Ally hit flash
+  const allyFlashOp  = useRef(new Animated.Value(0)).current;
+  const lastHitIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!combatHits.length) return;
+    const latest = combatHits[combatHits.length - 1];
+    if (latest.id === lastHitIdRef.current || latest.targetType !== "ally") return;
+    lastHitIdRef.current = latest.id;
+    const strength = latest.strong ? 0.4 : 0.25;
+    Animated.sequence([
+      Animated.timing(allyFlashOp, { toValue: strength, duration: 70,  useNativeDriver: true }),
+      Animated.timing(allyFlashOp, { toValue: 0,        duration: 450, useNativeDriver: true }),
+    ]).start();
+  }, [combatHits]);
 
   const [breakEffects, setBreakEffects] = useState<
     Array<{ id: string; row: number; col: number; color: string }>
@@ -466,7 +513,7 @@ export default function PuzzleGrid({ onAttack }: {
     const ids = new Set(newEffects.map((e) => e.id));
     const timer = setTimeout(() => {
       setBreakEffects((prev) => prev.filter((e) => !ids.has(e.id)));
-    }, 450);
+    }, 550);
     return () => clearTimeout(timer);
   }, [blockBreakEvent]);
 
@@ -484,7 +531,6 @@ export default function PuzzleGrid({ onAttack }: {
   useEffect(() => { gridRef.current       = grid;         }, [grid]);
   useEffect(() => { onAttackRef.current   = onAttack;     }, [onAttack]);
 
-  // Notify parent of attack events
   const lastEventIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (attackEvents.length > 0) {
@@ -548,7 +594,6 @@ export default function PuzzleGrid({ onAttack }: {
         const dist = Math.sqrt(dx * dx + dy * dy);
 
         if (dist > 4) {
-          // Interpolate between last position and new position to catch diagonal hops
           const steps = Math.max(1, Math.ceil(dist / (CELL_SIZE * 0.35)));
           for (let i = 1; i <= steps; i++) {
             const t  = i / steps;
@@ -592,11 +637,9 @@ export default function PuzzleGrid({ onAttack }: {
 
   return (
     <View style={styles.wrapper}>
-      {/* Turn indicator */}
       <TurnIndicator />
 
-      {/* Grid */}
-      <View style={styles.gridCard} {...panResponder.panHandlers}>
+      <View style={[styles.gridCard, { position: "relative" }]} {...panResponder.panHandlers}>
         <View
           ref={gridViewRef}
           style={styles.gridInner}
@@ -634,9 +677,19 @@ export default function PuzzleGrid({ onAttack }: {
             <Text style={styles.mergeText}>{chainCount}개 연결!</Text>
           </View>
         )}
+
+        {/* Ally hit red flash over the grid */}
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, {
+            backgroundColor: "#FF2222",
+            opacity: allyFlashOp,
+            borderRadius: 18,
+            zIndex: 100,
+          }]}
+        />
       </View>
 
-      {/* Fever gauge */}
       <FeverGauge gauge={feverGauge} isFever={isFever} secsLeft={feverSecsLeft} feverTimerPct={feverTimerPct} />
     </View>
   );
@@ -649,7 +702,6 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === "web" ? 34 : 0,
   },
 
-  // Turn indicator
   turnRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -675,12 +727,10 @@ const styles = StyleSheet.create({
     borderRadius: 5,
   },
 
-  // Grid
   gridCard: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    position: "relative",
     ...(Platform.OS === "web" ? {
       cursor: "crosshair",
       userSelect: "none",
@@ -688,11 +738,11 @@ const styles = StyleSheet.create({
     } as any : {}),
   },
   gridInner: {
-    backgroundColor: "#D4D9EC",
+    backgroundColor: "#C8D0E8",
     borderRadius: 18,
     padding: CONTAINER_PADDING,
     borderWidth: 2,
-    borderColor: "#C8CEE8",
+    borderColor: "#B0BADC",
   },
   gridRow: {
     flexDirection: "row",
@@ -715,29 +765,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     overflow: "hidden",
   },
-  glassTop: {
-    position: "absolute",
-    top: 0, left: 0, right: 0,
-    height: "44%",
-    backgroundColor: "rgba(255,255,255,0.36)",
-  },
-  glassBottom: {
-    position: "absolute",
-    bottom: 0, left: 0, right: 0,
-    height: "22%",
-    backgroundColor: "rgba(0,0,0,0.22)",
-  },
-  glassShine: {
-    position: "absolute",
-    top: "5%", left: "7%",
-    width: "27%", height: "18%",
-    backgroundColor: "rgba(255,255,255,0.65)",
-    borderRadius: 3,
-    transform: [{ rotate: "15deg" }],
-  },
   levelNum: {
     fontWeight: "900",
-    fontSize: Math.round(CELL_SIZE * 0.38),
+    fontSize: Math.round(CELL_SIZE * 0.42),
+  },
+  hpIcon: {
+    fontSize: Math.round(CELL_SIZE * 0.45),
   },
   bombEmoji: {
     fontSize: Math.round(CELL_SIZE * 0.4),
@@ -762,7 +795,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 
-  // Fever gauge
   gaugeRow: {
     flexDirection: "row",
     alignItems: "center",

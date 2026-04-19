@@ -45,6 +45,7 @@ export type Ally = {
 export type Boss = {
   hp:      number;
   maxHp:   number;
+  atk:     number;
   def:     number;
   rage:    number;
   maxRage: number;
@@ -85,6 +86,7 @@ export const GRID_COLS        = 6;
 export const GRID_ROWS        = 5;
 export const FEVER_MAX        = 100;
 export const FEVER_BASE_MS    = 5000;
+export const FEVER_MAX_MS     = 12000;
 export const STROKES_PER_TURN = 3;
 
 // ─── Ally definitions (visual + stats) ───────────────────────────────────────
@@ -115,7 +117,7 @@ function makeAllies(): Ally[] {
 }
 
 function makeBoss(): Boss {
-  return { hp: 100000, maxHp: 100000, def: 200, rage: 0, maxRage: 1000 };
+  return { hp: 100000, maxHp: 100000, atk: 1000, def: 200, rage: 0, maxRage: 1000 };
 }
 
 // ─── Context type ─────────────────────────────────────────────────────────────
@@ -316,6 +318,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         stopFeverTimer();
         isFeverRef.current    = false;
         feverGaugeRef.current = 0;
+        // Reset grid to fresh when fever ends so player can't exploit fever-optimised grid
+        const freshGrid = makeGrid();
+        gridRef.current = freshGrid;
+        setGrid(freshGrid);
         setIsFever(false);
         setFeverGauge(0);
         setFeverSecsLeft(0);
@@ -388,11 +394,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           const target = alive[Math.floor(Math.random() * alive.length)];
           const targetIdx = a.findIndex((al) => al.id === target.id);
           const hit = a.map((al) =>
-            al.id === target.id ? { ...al, hp: Math.max(0, al.hp - 1000) } : al
+            al.id === target.id ? { ...al, hp: Math.max(0, al.hp - b.atk) } : al
           );
           syncAllies(hit);
-          addFloat(1000, "damage");
-          addCombatHit("fire", 1000, "ally", targetIdx, false);
+          addFloat(b.atk, "damage");
+          addCombatHit("fire", b.atk, "ally", targetIdx, false);
           setBossAnim("attack");
           setTimeout(() => setBossAnim("idle"), 450);
         }
@@ -531,11 +537,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     // Fever gauge (outside fever) / time extension (inside fever)
     if (isFeverRef.current) {
-      // Add 0.3s per block cleared during fever
-      feverTimerMsRef.current = Math.min(
-        feverTimerMsRef.current + blockCount * 300,
-        15000 // cap at 15 seconds
-      );
+      // Diminishing returns: gain less time as we approach the 12s cap
+      const remaining = FEVER_MAX_MS - feverTimerMsRef.current;
+      const gainFrac  = Math.max(0, remaining / FEVER_MAX_MS);
+      const addMs     = Math.round(blockCount * 300 * gainFrac);
+      feverTimerMsRef.current = Math.min(feverTimerMsRef.current + addMs, FEVER_MAX_MS);
       setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
     } else {
       const fi = blockCount * mergeLevel * 4;
@@ -598,81 +604,55 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const allyEl = ally?.hp > 0 ? ally.element : "fire" as Element;
       damageBoss(dmg, allyEl);
       addFloat(dmg, "blast");
-      increaseRage();
     }
-    if (healBlocks > 0) healAllAllies(1500 * healBlocks);
+    if (healBlocks > 0) healAllAllies(healBlocks * 1500);
+    increaseRage();
+  }, [damageBoss, healAllAllies, increaseRage, addFloat]);
 
-    setScore((s) => s + count * 20);
-    setTurn((t) => t + 1);
-
-    if (isFeverRef.current) {
-      feverTimerMsRef.current = Math.min(feverTimerMsRef.current + count * 300, 15000);
-      setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
-      setFeverTimerPct(Math.min(1, feverTimerMsRef.current / FEVER_BASE_MS));
-    } else {
-      const fg = Math.min(FEVER_MAX, feverGaugeRef.current + count * 5);
-      feverGaugeRef.current = fg;
-      setFeverGauge(fg);
-      if (fg >= FEVER_MAX) activateFever();
-    }
-
-    const newStrokes = strokesThisTurnRef.current + 1;
-    if (newStrokes >= STROKES_PER_TURN) {
-      const allyCount = ALLY_DEFS.length;
-      let nextIdx = (currentAllyIdxRef.current + 1) % allyCount;
-      for (let i = 0; i < allyCount; i++) {
-        if (alliesRef.current[nextIdx].hp > 0) break;
-        nextIdx = (nextIdx + 1) % allyCount;
-      }
-      currentAllyIdxRef.current  = nextIdx;
-      strokesThisTurnRef.current = 0;
-      setCurrentAllyIdx(nextIdx);
-      setStrokesThisTurn(0);
-    } else {
-      strokesThisTurnRef.current = newStrokes;
-      setStrokesThisTurn(newStrokes);
-    }
-  }, [damageBoss, healAllAllies, increaseRage, addFloat, activateFever]);
-
-  // ─── Reset ────────────────────────────────────────────────────────────────
+  // ─── Reset ───────────────────────────────────────────────────────────────
 
   const resetGame = useCallback(() => {
-    const g = makeGrid();        syncGrid(g);
-    const a = makeAllies();      syncAllies(a);
-    const b = makeBoss();        syncBoss(b);
-    setBossAnim("idle");
-    setBossSkillEffect("none");
-    setCurrentAllyIdx(0);        currentAllyIdxRef.current  = 0;
-    setStrokesThisTurn(0);       strokesThisTurnRef.current = 0;
+    stopFeverTimer();
+    const g = makeGrid();
+    const a = makeAllies();
+    const b = makeBoss();
+    gridRef.current           = g;
+    alliesRef.current         = a;
+    bossRef.current           = b;
+    linkPathRef.current       = [];
+    isLinkingRef.current      = false;
+    isFeverRef.current        = false;
+    feverGaugeRef.current     = 0;
+    feverTimerMsRef.current   = 0;
+    currentAllyIdxRef.current = 0;
+    strokesThisTurnRef.current = 0;
+    setGrid(g); setAllies(a); setBoss(b);
+    setBossAnim("idle"); setBossSkillEffect("none");
+    setCurrentAllyIdx(0); setStrokesThisTurn(0);
     setScore(0); setTurn(1);
-    setLinkPath([]); linkPathRef.current = [];
-    setIsLinking(false); isLinkingRef.current = false;
-    setDamageFloats([]);
-    setComboCount(0);
-    setFeverGauge(0); feverGaugeRef.current = 0;
-    setIsFever(false); isFeverRef.current = false;
+    setLinkPath([]); setIsLinking(false);
+    setDamageFloats([]); setComboCount(0);
+    setFeverGauge(0); setIsFever(false);
     setFeverSecsLeft(0); setFeverTimerPct(0);
-    feverTimerMsRef.current = 0; stopFeverTimer();
-    setAttackEvents([]);
-    setCombatHits([]);
+    setAttackEvents([]); setCombatHits([]);
+    setBlockBreakEvent(null);
   }, [stopFeverTimer]);
 
-  return (
-    <GameContext.Provider value={{
-      grid, allies, boss, bossAnim, bossSkillEffect,
-      currentAllyIdx, strokesThisTurn,
-      score, turn, linkPath, isLinking,
-      damageFloats, comboCount, feverGauge, isFever, feverSecsLeft,
-      feverTimerPct, attackEvents, combatHits, blockBreakEvent,
-      startLink, extendLink, endLink, handleBombTap, resetGame,
-    }}>
-      {children}
-    </GameContext.Provider>
-  );
+  const value: GameContextType = {
+    grid, allies, boss, bossAnim, bossSkillEffect,
+    currentAllyIdx, strokesThisTurn, score, turn,
+    linkPath, isLinking,
+    damageFloats, comboCount,
+    feverGauge, isFever, feverSecsLeft, feverTimerPct,
+    attackEvents, combatHits, blockBreakEvent,
+    startLink, extendLink, endLink, handleBombTap, resetGame,
+  };
+
+  return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
 }
 
 export function useGame(): GameContextType {
   const ctx = useContext(GameContext);
-  if (!ctx) throw new Error("useGame must be used within GameProvider");
+  if (!ctx) throw new Error("useGame must be inside GameProvider");
   return ctx;
 }

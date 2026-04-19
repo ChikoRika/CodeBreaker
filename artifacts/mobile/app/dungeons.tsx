@@ -167,30 +167,33 @@ export default function DungeonsScreen() {
         <View style={{ width: 60 }} />
       </View>
 
-      <Text style={styles.subtitle}>던전을 선택하여 모험을 시작하세요!</Text>
+      {/* Centered card section */}
+      <View style={styles.cardSection}>
+        <Text style={styles.subtitle}>던전을 선택하여 모험을 시작하세요!</Text>
 
-      {/* Horizontal card list */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        style={styles.scroll}
-        decelerationRate="fast"
-        snapToInterval={CARD_W + 16}
-        snapToAlignment="center"
-      >
-        {DUNGEONS.map((d) => (
-          <DungeonCard
-            key={d.id}
-            dungeon={d}
-            onPress={() => setSelectedDungeon(d)}
-          />
-        ))}
-      </ScrollView>
+        {/* Horizontal card list — scrollable */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          style={styles.scroll}
+          decelerationRate="fast"
+          snapToInterval={CARD_W + 16}
+          snapToAlignment="center"
+        >
+          {DUNGEONS.map((d) => (
+            <DungeonCard
+              key={d.id}
+              dungeon={d}
+              onPress={() => setSelectedDungeon(d)}
+            />
+          ))}
+        </ScrollView>
 
-      <Text style={[styles.hint, { marginBottom: botPad + 16 }]}>
-        {DUNGEONS.filter((d) => d.unlocked).length}/10 던전 해금됨
-      </Text>
+        <Text style={[styles.hint, { marginBottom: botPad + 8 }]}>
+          {DUNGEONS.filter((d) => d.unlocked).length}/10 던전 해금됨
+        </Text>
+      </View>
 
       {selectedDungeon && (
         <ConfirmModal
@@ -220,11 +223,18 @@ const styles = StyleSheet.create({
   },
   backBtnTxt: { fontSize: 13, fontWeight: "700", color: "#2233AA" },
   headerTitle: { fontSize: 20, fontWeight: "900", color: "#1A1A3E" },
-  subtitle: { textAlign: "center", fontSize: 13, color: "#556677", fontWeight: "600", marginBottom: 16 },
-  scroll: { flexGrow: 0 },
+  // Cards container — flex:1 to fill remaining space, centered vertically
+  cardSection: {
+    flex: 1,
+    justifyContent: "center",
+    gap: 14,
+  },
+  subtitle: { textAlign: "center", fontSize: 13, color: "#556677", fontWeight: "600" },
+  scroll: { flexShrink: 1 },
   scrollContent: { paddingHorizontal: 24, gap: 16, paddingBottom: 8 },
   card: {
     width: CARD_W,
+    height: CARD_H,
     borderRadius: 20,
     overflow: "hidden",
     backgroundColor: "#FFFFFF",
@@ -265,5 +275,5 @@ const styles = StyleSheet.create({
   },
   lockIcon: { fontSize: 36 },
   lockText: { fontSize: 16, fontWeight: "900", color: "#FFFFFF", letterSpacing: 2 },
-  hint: { textAlign: "center", fontSize: 12, color: "#7788AA", fontWeight: "600", marginTop: 12 },
+  hint: { textAlign: "center", fontSize: 12, color: "#7788AA", fontWeight: "600" },
 });

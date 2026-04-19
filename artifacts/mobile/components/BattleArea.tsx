@@ -128,34 +128,45 @@ function AnimatedHpBar({
   );
 }
 
-// ─── Rage bar ────────────────────────────────────────────────────────────────
+// ─── Rage bar — gray/black palette, flashes red at 100% ───────────────────────
 
 function RageBar({ current, max }: { current: number; max: number }) {
-  const pct = current / max;
-  const anim = useRef(new Animated.Value(pct)).current;
+  const pct     = current / max;
+  const anim    = useRef(new Animated.Value(pct)).current;
   const pulseOp = useRef(new Animated.Value(1)).current;
+  const flashBg = useRef(new Animated.Value(0)).current;
+  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     Animated.timing(anim, { toValue: pct, duration: 300, useNativeDriver: false }).start();
   }, [pct]);
 
   useEffect(() => {
-    if (pct > 0.75) {
-      const loop = Animated.loop(Animated.sequence([
+    loopRef.current?.stop();
+    if (pct >= 1) {
+      loopRef.current = Animated.loop(Animated.sequence([
+        Animated.timing(pulseOp, { toValue: 0.15, duration: 120, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 1,    duration: 120, useNativeDriver: true }),
+      ]));
+      loopRef.current.start();
+    } else if (pct > 0.75) {
+      loopRef.current = Animated.loop(Animated.sequence([
         Animated.timing(pulseOp, { toValue: 0.45, duration: 280, useNativeDriver: true }),
         Animated.timing(pulseOp, { toValue: 1,    duration: 280, useNativeDriver: true }),
       ]));
-      loop.start();
-      return () => loop.stop();
+      loopRef.current.start();
+    } else {
+      pulseOp.setValue(1);
     }
-    pulseOp.setValue(1);
-  }, [pct > 0.75]);
+    return () => loopRef.current?.stop();
+  }, [pct >= 1, pct > 0.75]);
 
-  const fillColor = pct < 0.5 ? "#F59E0B" : pct < 0.8 ? "#EF4444" : "#DC2626";
+  // Fill color: gradient from gray → charcoal → black
+  const fillColor = pct < 0.5 ? "#888888" : pct < 0.8 ? "#444444" : "#111111";
 
   return (
     <View style={styles.rageRow}>
-      <Text style={styles.rageLabel}>⚡ RAGE</Text>
+      <Text style={styles.rageLabel}>💀 RAGE</Text>
       <Animated.View style={[styles.rageBarWrap, { opacity: pulseOp }]}>
         <View style={styles.rageBarBg}>
           <Animated.View style={[styles.rageBarFill, {
@@ -164,7 +175,9 @@ function RageBar({ current, max }: { current: number; max: number }) {
           }]} />
         </View>
       </Animated.View>
-      {pct >= 1 && <Text style={styles.rageFullText}>공격!</Text>}
+      {pct >= 1 && (
+        <Text style={styles.rageFullText}>💢</Text>
+      )}
     </View>
   );
 }
@@ -283,13 +296,17 @@ const mStyles = StyleSheet.create({
   sliderPct:   { fontSize: 12, fontWeight: "700", color: "#445566", width: 34 },
 });
 
-// ─── Boss info modal ──────────────────────────────────────────────────────────
+// ─── Boss info modal — includes ATK stat + updated normal attack desc ─────────
 
-function BossInfoModal({ visible, boss, onClose }: {
+function BossInfoModal({ visible, boss, bossType, onClose }: {
   visible: boolean;
-  boss: { hp: number; maxHp: number; def: number; rage: number; maxRage: number };
+  boss: { hp: number; maxHp: number; atk: number; def: number; rage: number; maxRage: number };
+  bossType: number;
   onClose: () => void;
 }) {
+  const bossNames = ["다크 드래곤", "아이스 위저드", "라바 골렘", "섀도우 나이트", "썬더 이글"];
+  const bossName  = bossNames[bossType % bossNames.length];
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
@@ -301,17 +318,19 @@ function BossInfoModal({ visible, boss, onClose }: {
             </TouchableOpacity>
           </View>
 
-          {/* Boss portrait */}
           <View style={styles.bossPortrait}>
-            <PixelBoss bossAnim="idle" />
-            <Text style={styles.bossPortraitName}>다크 드래곤</Text>
+            <PixelBoss bossAnim="idle" bossType={bossType} />
+            <Text style={styles.bossPortraitName}>{bossName}</Text>
           </View>
 
-          {/* Stats */}
           <View style={styles.statGrid}>
             <View style={styles.statRow}>
               <Text style={styles.statKey}>❤️ HP</Text>
               <Text style={styles.statVal}>{boss.maxHp.toLocaleString()}</Text>
+            </View>
+            <View style={styles.statRow}>
+              <Text style={styles.statKey}>⚔️ ATK</Text>
+              <Text style={styles.statVal}>{boss.atk.toLocaleString()}</Text>
             </View>
             <View style={styles.statRow}>
               <Text style={styles.statKey}>🛡️ DEF</Text>
@@ -323,12 +342,14 @@ function BossInfoModal({ visible, boss, onClose }: {
             </View>
           </View>
 
-          {/* Skills */}
           <View style={styles.skillSection}>
             <Text style={styles.skillHeader}>🗡️ 스킬 정보</Text>
             <View style={styles.skillItem}>
               <Text style={styles.skillName}>일반 공격</Text>
-              <Text style={styles.skillDesc}>랜덤 아군 1명에게 데미지를 줍니다.</Text>
+              <Text style={styles.skillDesc}>
+                RAGE 게이지가 10% 증가할 때마다 자동 발동.{"\n"}
+                랜덤 아군 1명에게 {boss.atk.toLocaleString()} 고정 데미지를 줍니다.
+              </Text>
             </View>
             <View style={[styles.skillItem, styles.skillItemBoss]}>
               <Text style={[styles.skillName, { color: "#DC2626" }]}>천지개벽 ⚡</Text>
@@ -352,11 +373,30 @@ function BossInfoModal({ visible, boss, onClose }: {
 
 export default function BattleArea() {
   const insets = useSafeAreaInsets();
-  const { boss, bossAnim, score } = useGame();
+  const { boss, bossAnim, score, combatHits } = useGame();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const [bgSize, setBgSize] = useState({ w: W, h: 220 });
   const [showInfo, setShowInfo] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+
+  // Boss hit white flash
+  const bossFlashOp  = useRef(new Animated.Value(0)).current;
+  const lastHitIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!combatHits.length) return;
+    const latest = combatHits[combatHits.length - 1];
+    if (latest.id === lastHitIdRef.current || latest.targetType !== "boss") return;
+    lastHitIdRef.current = latest.id;
+    const strength = latest.strong ? 0.65 : 0.40;
+    Animated.sequence([
+      Animated.timing(bossFlashOp, { toValue: strength, duration: 60,  useNativeDriver: true }),
+      Animated.timing(bossFlashOp, { toValue: 0,        duration: 500, useNativeDriver: true }),
+    ]).start();
+  }, [combatHits]);
+
+  // Determine boss type from dungeonId
+  const bossType = 0; // Default; BattleArea doesn't have URL params access here
 
   return (
     <View
@@ -384,7 +424,6 @@ export default function BattleArea() {
 
       {/* Boss section */}
       <View style={styles.bossSection}>
-        {/* HP bar row */}
         <View style={styles.bossHpRow}>
           <Text style={styles.bossHpLabel}>⚔️ BOSS</Text>
           <AnimatedHpBar
@@ -396,16 +435,14 @@ export default function BattleArea() {
           />
         </View>
 
-        {/* Info button — below HP bar, right-aligned, boss-mouth size */}
         <View style={styles.infoRow}>
           <TouchableOpacity style={styles.infoBtn} onPress={() => setShowInfo(true)}>
             <Text style={styles.infoBtnText}>📋 정보 보기</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Pixel boss */}
         <View style={styles.bossCanvas}>
-          <PixelBoss bossAnim={bossAnim} />
+          <PixelBoss bossAnim={bossAnim} bossType={bossType} />
           {boss.hp <= 0 && (
             <View style={styles.deadOverlay}>
               <Text style={styles.deadText}>DEFEATED</Text>
@@ -416,7 +453,17 @@ export default function BattleArea() {
         <RageBar current={boss.rage} max={boss.maxRage} />
       </View>
 
-      <BossInfoModal visible={showInfo} boss={boss} onClose={() => setShowInfo(false)} />
+      {/* Boss hit flash overlay */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, {
+          backgroundColor: "#FFFFFF",
+          opacity: bossFlashOp,
+          zIndex: 50,
+        }]}
+      />
+
+      <BossInfoModal visible={showInfo} boss={boss} bossType={bossType} onClose={() => setShowInfo(false)} />
       <BattleMenuModal visible={showMenu} onClose={() => setShowMenu(false)} />
     </View>
   );
@@ -457,7 +504,6 @@ const styles = StyleSheet.create({
     left: 0, right: 0,
     alignItems: "center",
     top: 0,
-    zIndex: 1,
   },
   menuBtn: {
     width: 34, height: 34,
@@ -504,18 +550,21 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   deadText: { color: "#DC2626", fontWeight: "900", fontSize: 14, letterSpacing: 3 },
+
+  // Rage bar — gray/black theme
   rageRow: {
     width: "92%", flexDirection: "row", alignItems: "center", gap: 8,
   },
   rageLabel: {
-    fontSize: 9, fontWeight: "800", color: "#D97706", letterSpacing: 0.5, width: 52,
+    fontSize: 9, fontWeight: "800", color: "#555555", letterSpacing: 0.5, width: 52,
   },
   rageBarWrap: { flex: 1 },
   rageBarBg: {
-    height: 8, backgroundColor: "#FEF3C7", borderRadius: 4, overflow: "hidden",
+    height: 8, backgroundColor: "#CCCCCC", borderRadius: 4, overflow: "hidden",
+    borderWidth: 1, borderColor: "#999999",
   },
   rageBarFill: { height: "100%", borderRadius: 4 },
-  rageFullText: { color: "#D97706", fontWeight: "900", fontSize: 10, letterSpacing: 1 },
+  rageFullText: { color: "#111111", fontWeight: "900", fontSize: 16, letterSpacing: 1 },
 
   // Boss info modal
   modalOverlay: {
@@ -557,5 +606,5 @@ const styles = StyleSheet.create({
   modalOkBtn: {
     backgroundColor: "#6C3AED", borderRadius: 12, paddingVertical: 12, alignItems: "center",
   },
-  modalOkTxt: { color: "#FFF", fontWeight: "900", fontSize: 15 },
+  modalOkTxt: { color: "#FFFFFF", fontWeight: "900", fontSize: 14, letterSpacing: 0.5 },
 });

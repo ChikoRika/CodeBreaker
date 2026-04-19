@@ -154,7 +154,7 @@ function Portrait({
     if (isAttacking) {
       Animated.sequence([
         Animated.timing(glowAnim, { toValue: 1, duration: 60,  useNativeDriver: false }),
-        Animated.timing(glowAnim, { toValue: 0, duration: 400, useNativeDriver: false }),
+        Animated.timing(glowAnim, { toValue: 0, duration: 500, useNativeDriver: false }),
       ]).start();
     }
   }, [isAttacking]);
@@ -236,11 +236,25 @@ function Portrait({
 export default function AllyStrip({ attackingElement }: {
   attackingElement?: Element | null;
 }) {
-  const { allies, currentAllyIdx } = useGame();
+  const { allies, currentAllyIdx, combatHits } = useGame();
+  const allyFlashOp  = useRef(new Animated.Value(0)).current;
+  const lastHitIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!combatHits.length) return;
+    const latest = combatHits[combatHits.length - 1];
+    if (latest.id === lastHitIdRef.current || latest.targetType !== "ally") return;
+    lastHitIdRef.current = latest.id;
+    const strength = latest.strong ? 0.55 : 0.38;
+    Animated.sequence([
+      Animated.timing(allyFlashOp, { toValue: strength, duration: 80,  useNativeDriver: true }),
+      Animated.timing(allyFlashOp, { toValue: 0,        duration: 480, useNativeDriver: true }),
+    ]).start();
+  }, [combatHits]);
 
   return (
     <LinearGradient
-      colors={["#FFF0FE", "#F5EEFF", "#FFF0F8"]}
+      colors={["#D8B0FF", "#C4A8FF", "#FFB0D8"]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
       style={styles.strip}
@@ -257,6 +271,11 @@ export default function AllyStrip({ attackingElement }: {
           />
         );
       })}
+      {/* Ally hit flash overlay */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { backgroundColor: "#FF2222", opacity: allyFlashOp }]}
+      />
     </LinearGradient>
   );
 }
@@ -270,7 +289,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: "#E4CCFF",
+    borderColor: "#C090EE",
   },
   portraitWrap: {
     alignItems: "center",

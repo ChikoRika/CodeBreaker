@@ -61,7 +61,14 @@ Home → Dungeon List → Dungeon Move (tile board) → Battle
 
 ### Design
 - White/bright theme (#F8F9FF, #FFFFFF backgrounds)
-- Block palette: pink #FF4B7E, cyan #2BC5E8, teal #3DCCA8, yellow #FFD03A, purple #8B69E6
-- Rounded square blocks with 3D shadow, highlight strip, grid-line background
-- Ally portraits with element-colored border frames and corner bracket accents
+- Block palette: pink #FF4B7E, cyan #2BC5E8, teal #3DCCA8, yellow #FFD03A, purple #8B69E6 (jewel-tone, no glass overlays)
+- Green blocks show 💊 emoji (heal); blocks have clean flat faces with shadow layer
+- Block break: 12 particles + shockwave ring + center flash
+- Ally portraits with element-colored border frames and corner bracket accents; ally-hit red flash on grid
+- RageBar: gray→charcoal→black gradient, faster pulse at 100%
+- Boss hit: white flash overlay over BattleArea
+- BossInfoModal: shows ATK stat row; normal attack description mentions RAGE milestone
+- PixelBoss: 5 boss variants (0=Demon Lord purple, 1=Ice Wizard blue, 2=Lava Golem red, 3=Shadow Knight dark, 4=Thunder Eagle gold)
+- dungeon-move: TILE_W=168, TILE_H=168, bright white #FAFBFF bg, PanResponder map panning, zoom ±0.15 (0.3x–1.5x) with zoom display and center-on-player button, "?" for unvisited tiles tracked via visitedIds Set, directional arrow polygons on connection lines, dice reveal modal before movement begins
+- AudioManager: fully synthesized Web Audio API BGM (no expo-av MP3), home BGM (C major 100 BPM) + battle BGM (G major/minor 128 BPM), same function signatures (playHomeBGM/stopHomeBGM/playBattleBGM/stopBattleBGM/setBGMVolume/getBGMVolume)
 - All UI strings in Korean
