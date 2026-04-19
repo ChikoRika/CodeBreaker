@@ -1,5 +1,18 @@
 // Web Audio API synthesizer — Crash Fever battle SFX + BGM (G-major, 120 BPM)
-// Gracefully no-ops when AudioContext is unavailable (native / SSR)
+// On native (Expo Go), delegates to NativeSoundEngine (WAV synthesis + expo-av).
+// On web, uses Web Audio API.
+
+import { Platform } from "react-native";
+import {
+  playNativeSFX,
+  startNativeBGM,
+  stopNativeBGM,
+  setNativeMasterVolume,
+  initNativeAudio,
+} from "./NativeSoundEngine";
+
+// Kick off native audio init early (no-op on web)
+if (Platform.OS !== "web") initNativeAudio().catch(() => {});
 
 let _ctx: AudioContext | null = null;
 let _masterGain: GainNode | null = null;
@@ -42,6 +55,7 @@ function dest(): AudioNode | null {
 export function setMasterVolume(v: number) {
   _masterVolume = Math.max(0, Math.min(1, v));
   if (_masterGain) _masterGain.gain.value = _masterVolume;
+  if (Platform.OS !== "web") setNativeMasterVolume(v);
 }
 
 export function getMasterVolume(): number { return _masterVolume; }
@@ -82,12 +96,14 @@ function noiseHit(c: AudioContext, t: number, dur: number, vol: number, bandHz =
 // ─── SFX ─────────────────────────────────────────────────────────────────────
 
 export function playLink() {
+  if (Platform.OS !== "web") { playNativeSFX("link"); return; }
   const c = ac(); if (!c) return;
   const t = c.currentTime;
   oscNote(c, 1050, "sine", t, 0.055, 0.12, [[0.03, 0.08], [0.055, 0]]);
 }
 
 export function playClear(chain: number) {
+  if (Platform.OS !== "web") { playNativeSFX("clear"); return; }
   const c = ac(); if (!c) return;
   const t = c.currentTime;
   [659, 784, 988, 1175, 1397].slice(0, Math.min(chain, 5)).forEach((f, i) => {
@@ -99,6 +115,7 @@ export function playClear(chain: number) {
 const EL_FREQS: Record<string, number> = { fire: 880, water: 523, heal: 659, light: 1047, wind: 784, dark: 220 };
 
 export function playAllyAttack(element: string) {
+  if (Platform.OS !== "web") { playNativeSFX(`ally_${element}`); return; }
   const c = ac(); if (!c) return;
   const t = c.currentTime;
   const base = EL_FREQS[element] ?? 784;
@@ -115,6 +132,7 @@ export function playAllyAttack(element: string) {
 }
 
 export function playBossAttack() {
+  if (Platform.OS !== "web") { playNativeSFX("boss_attack"); return; }
   const c = ac(); if (!c) return;
   const t = c.currentTime;
   oscNote(c, 55,  "sawtooth", t, 0.50, 0.35, [[0.08, 0.25], [0.50, 0]]);
@@ -123,6 +141,7 @@ export function playBossAttack() {
 }
 
 export function playFeverStart() {
+  if (Platform.OS !== "web") { playNativeSFX("fever"); return; }
   const c = ac(); if (!c) return;
   const t = c.currentTime;
   [659, 784, 988, 1175, 1397].forEach((f, i) => {
@@ -132,18 +151,21 @@ export function playFeverStart() {
 }
 
 export function playCombo(count: number) {
+  if (Platform.OS !== "web") { playNativeSFX("combo"); return; }
   const c = ac(); if (!c) return;
   const t = c.currentTime;
   oscNote(c, Math.min(300 + count * 140, 1600), "triangle", t, 0.08, 0.18, [[0.04, 0.13], [0.08, 0]]);
 }
 
 export function playTileStep() {
+  if (Platform.OS !== "web") { playNativeSFX("tile_step"); return; }
   const c = ac(); if (!c) return;
   const t = c.currentTime;
   oscNote(c, 440, "sine", t, 0.08, 0.15, [[0.04, 0.10], [0.08, 0]]);
 }
 
 export function playDiceRoll() {
+  if (Platform.OS !== "web") { playNativeSFX("dice_roll"); return; }
   const c = ac(); if (!c) return;
   const t = c.currentTime;
   [1, 2, 3, 4].forEach((_, i) => noiseHit(c, t + i * 0.07, 0.05, 0.14, 1500));
@@ -208,6 +230,7 @@ function _bgmTick() {
 }
 
 export function startBGM() {
+  if (Platform.OS !== "web") { startNativeBGM(); return; }
   if (_bgmRunning) return;
   const c = ac(); if (!c) return;
   _bgmRunning = true; _bgmBeat = 0;
@@ -216,6 +239,7 @@ export function startBGM() {
 }
 
 export function stopBGM() {
+  if (Platform.OS !== "web") { stopNativeBGM(); return; }
   _bgmRunning = false;
   if (_bgmTimer) clearTimeout(_bgmTimer);
   _bgmTimer = null;

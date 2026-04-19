@@ -1,8 +1,16 @@
 /**
  * AudioManager — synthesized BGM using Web Audio API (no MP3 files).
- * Provides playHomeBGM / stopHomeBGM / playBattleBGM / stopBattleBGM
- * with the same API as the previous expo-av version.
+ * On native (Expo Go), delegates to NativeSoundEngine (WAV synthesis + expo-av).
+ * Provides playHomeBGM / stopHomeBGM / playBattleBGM / stopBattleBGM.
  */
+
+import { Platform } from "react-native";
+import {
+  startNativeBGM,
+  stopNativeBGM,
+  setNativeBGMVolume,
+  initNativeAudio,
+} from "./NativeSoundEngine";
 
 // ─── Audio context singleton ──────────────────────────────────────────────────
 
@@ -153,6 +161,7 @@ function _homeBGMTick() {
 }
 
 export async function playHomeBGM() {
+  if (Platform.OS !== "web") { await initNativeAudio(); startNativeBGM(); return; }
   if (_homeBGMRunning) return;
   const c = ac(); if (!c) return;
   _homeBGMRunning = true; _homeBGMBeat = 0;
@@ -161,6 +170,7 @@ export async function playHomeBGM() {
 }
 
 export async function stopHomeBGM() {
+  if (Platform.OS !== "web") { stopNativeBGM(); return; }
   _homeBGMRunning = false;
   if (_homeBGMTimer) clearTimeout(_homeBGMTimer);
   _homeBGMTimer = null;
@@ -233,6 +243,7 @@ function _battleBGMTick() {
 }
 
 export async function playBattleBGM() {
+  if (Platform.OS !== "web") { await initNativeAudio(); startNativeBGM(); return; }
   if (_battleBGMRunning) return;
   const c = ac(); if (!c) return;
   _battleBGMRunning = true; _battleBGMBeat = 0;
@@ -241,6 +252,7 @@ export async function playBattleBGM() {
 }
 
 export async function stopBattleBGM() {
+  if (Platform.OS !== "web") { stopNativeBGM(); return; }
   _battleBGMRunning = false;
   if (_battleBGMTimer) clearTimeout(_battleBGMTimer);
   _battleBGMTimer = null;
@@ -250,6 +262,7 @@ export async function stopBattleBGM() {
 
 export function setBGMVolume(v: number) {
   _vol = Math.max(0, Math.min(1, v));
+  if (Platform.OS !== "web") { setNativeBGMVolume(v); return; }
   if (_masterGain) {
     _masterGain.gain.setTargetAtTime(_vol, ac()?.currentTime ?? 0, 0.05);
   }
