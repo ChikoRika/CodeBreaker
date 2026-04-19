@@ -18,7 +18,15 @@
     },
     "android": {},
     "web": {
-      "favicon": "./assets/images/icon.png"
+      "favicon": "./assets/images/icon.png",
+      "name": "CODE BREAKER",
+      "shortName": "CODE BREAKER",
+      "description": "Revolutionary Puzzle RPG",
+      "display": "standalone",
+      "orientation": "portrait",
+      "themeColor": "#FFFFFF",
+      "backgroundColor": "#FFFFFF",
+      "startUrl": "/"
     },
     "plugins": [
       [
