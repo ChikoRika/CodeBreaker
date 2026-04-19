@@ -327,9 +327,11 @@ export function isAdjacent(a: [number, number], b: [number, number]): boolean {
   );
 }
 
-// Returns the first non-rainbow color in the path, or null if all rainbow
+// Returns the LAST non-rainbow color in the path, or null if all rainbow.
+// This lets rainbow act as a bridge: after a rainbow you can pivot to any color.
 function chainColor(path: [number, number][], grid: Cell[][]): BlockColor | null {
-  for (const [r, c] of path) {
+  for (let i = path.length - 1; i >= 0; i--) {
+    const [r, c] = path[i];
     const cell = grid[r][c];
     if (cell && cell.color !== "rainbow") return cell.color;
   }
@@ -600,9 +602,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (!newCell || newCell.isBomb) return;
     if (!isAdjacent(last, [row, col])) return;
 
-    // During fever all blocks connect freely; rainbow always connects to anything
-    const isRainbow = newCell.color === "rainbow";
-    if (!isFeverRef.current && !isRainbow) {
+    // Rainbow connects to anything (incoming & outgoing).
+    // Also, when the LAST block in the chain is rainbow, any color may follow.
+    // During fever all blocks connect freely.
+    const isNewRainbow  = newCell.color === "rainbow";
+    const lastPos       = cur[cur.length - 1];
+    const lastCell      = gridRef.current[lastPos[0]]?.[lastPos[1]];
+    const lastIsRainbow = lastCell?.color === "rainbow";
+
+    if (!isFeverRef.current && !isNewRainbow && !lastIsRainbow) {
       const ct = chainColor(cur, gridRef.current);
       if (ct !== null && newCell.color !== ct) return;
     }
@@ -633,7 +641,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const mergeLevel = lastCell.level;
     const newLevel   = Math.min(mergeLevel + 1, 4) as 1 | 2 | 3 | 4;
     const isBomb     = newLevel === 4;
-    const blockCount = path.length;
+    // Rainbow blocks have no battle effect — exclude from blockCount
+    const blockCount = path.filter(([r, c]) => currentGrid[r]?.[c]?.color !== "rainbow").length;
+    const blueCount  = path.filter(([r, c]) => currentGrid[r]?.[c]?.color === "blue").length;
 
     // Level multiplier: L1=1×, L2=2×, L3=4×
     const levelMult  = mergeLevel === 3 ? 4 : mergeLevel === 2 ? 2 : 1;
@@ -663,8 +673,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       healAllAllies(Math.floor(1500 * blockCount * levelMult * comboMult));
 
     } else if (element === "water") {
-      // Blue: skill gauge — NO damage
-      const gain = blockCount >= 5 ? blockCount * 2 : blockCount * 5;
+      // Blue: skill gauge — 15% per blue block, NO damage
+      const gain = blueCount * 15;
       const newGauges = allySkillGaugesRef.current.map((g, i) =>
         i === currentAllyIdxRef.current ? Math.min(100, g + gain) : g
       );

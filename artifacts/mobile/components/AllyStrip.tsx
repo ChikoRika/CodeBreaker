@@ -23,68 +23,63 @@ const CORNER_SIZE = 9;
 
 // ─── Water-fill skill gauge overlay ───────────────────────────────────────────
 
+// White dimmed fill gauge: rises from bottom as skill gauge charges (0→100%)
 function WaterFill({ gauge, color }: { gauge: number; color: string }) {
-  const fillAnim = useRef(new Animated.Value(0)).current;
-  const waveX    = useRef(new Animated.Value(0)).current;
-  const glowOp   = useRef(new Animated.Value(0)).current;
+  const fillAnim  = useRef(new Animated.Value(0)).current;
+  const waveX     = useRef(new Animated.Value(0)).current;
+  const flashOp   = useRef(new Animated.Value(0)).current;
   const prevGauge = useRef(0);
 
   useEffect(() => {
     Animated.timing(fillAnim, {
       toValue: gauge / 100,
-      duration: 700,
+      duration: 600,
       useNativeDriver: false,
       easing: Easing.out(Easing.cubic),
     }).start();
 
-    // Flash glow when gauge increases
     if (gauge > prevGauge.current) {
       Animated.sequence([
-        Animated.timing(glowOp, { toValue: 0.45, duration: 150, useNativeDriver: true }),
-        Animated.timing(glowOp, { toValue: 0,    duration: 400, useNativeDriver: true }),
+        Animated.timing(flashOp, { toValue: 0.5, duration: 120, useNativeDriver: true }),
+        Animated.timing(flashOp, { toValue: 0,   duration: 350, useNativeDriver: true }),
       ]).start();
     }
     prevGauge.current = gauge;
   }, [gauge]);
 
-  // Continuous wave scroll
+  // Gentle wave scroll
   useEffect(() => {
     Animated.loop(
-      Animated.timing(waveX, { toValue: 1, duration: 1600, useNativeDriver: true, easing: Easing.linear })
+      Animated.timing(waveX, { toValue: 1, duration: 1800, useNativeDriver: true, easing: Easing.linear })
     ).start();
     return () => waveX.stopAnimation();
   }, []);
 
-  const fillH  = fillAnim.interpolate({ inputRange: [0, 1], outputRange: [0, PORTRAIT_H] });
-  const waveT  = waveX.interpolate({ inputRange: [0, 1], outputRange: [-PORTRAIT_W, 0] });
-  const full   = gauge >= 100;
+  const fillH = fillAnim.interpolate({ inputRange: [0, 1], outputRange: [0, PORTRAIT_H] });
+  const waveT = waveX.interpolate({ inputRange: [0, 1], outputRange: [-PORTRAIT_W, 0] });
+  const full  = gauge >= 100;
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {/* Water body */}
-      <Animated.View style={[wfStyles.water, {
-        height: fillH,
-        backgroundColor: full ? `${color}70` : `${color}44`,
-      }]}>
-        {/* Wave strip at the top */}
+      {/* White body — fills from bottom to top */}
+      <Animated.View style={[wfStyles.water, { height: fillH, backgroundColor: full ? "rgba(255,255,255,0.82)" : "rgba(255,255,255,0.55)" }]}>
+        {/* Wave shimmer at the top */}
         <Animated.View style={[wfStyles.waveStrip, {
-          backgroundColor: `${color}88`,
+          backgroundColor: "rgba(255,255,255,0.7)",
           transform: [{ translateX: waveT }],
         }]} />
-        {/* Secondary wave for depth */}
         <Animated.View style={[wfStyles.waveStrip, wfStyles.waveLag, {
-          backgroundColor: `${color}50`,
+          backgroundColor: "rgba(255,255,255,0.4)",
           transform: [{ translateX: waveX.interpolate({ inputRange: [0, 1], outputRange: [0, PORTRAIT_W] }) }],
         }]} />
       </Animated.View>
 
-      {/* Gain flash overlay */}
+      {/* Charge flash */}
       <Animated.View style={[StyleSheet.absoluteFill, {
-        backgroundColor: color, opacity: glowOp,
-        borderRadius: 8,
+        backgroundColor: "#FFFFFF", opacity: flashOp, borderRadius: 8,
       }]} />
 
-      {/* "READY" badge when full */}
+      {/* READY badge when full */}
       {full && (
         <View style={[wfStyles.readyBadge, { backgroundColor: color }]}>
           <Text style={wfStyles.readyTxt}>READY</Text>

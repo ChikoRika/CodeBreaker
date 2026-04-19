@@ -113,17 +113,21 @@ function BlockCell({ block, isSelected, isPath }: {
     >
       <View style={[styles.cellShadow, { backgroundColor: pal.shadow, borderRadius: BORDER_RADIUS }]} />
       <View style={[styles.cellFace, {
-        backgroundColor: pal.base,
+        backgroundColor: block.color === "rainbow" ? "transparent" : pal.base,
         borderRadius: BORDER_RADIUS,
-        borderColor: block.isBomb ? "#FFD700"
-          : block.color === "rainbow" ? "#FF88CC"
-          : "rgba(255,255,255,0.42)",
-        borderWidth: block.isBomb ? 2.5 : block.color === "rainbow" ? 2 : 1.5,
+        borderColor: block.isBomb ? "#FFD700" : "rgba(255,255,255,0.42)",
+        borderWidth: block.isBomb ? 2.5 : 1.5,
+        overflow: "hidden",
       }]}>
-        {block.isBomb ? (
+        {block.color === "rainbow" ? (
+          // Rainbow: horizontal stripes, no text
+          <>
+            {["#FF2222","#FF8800","#FFDD00","#22CC44","#2299FF","#9933CC"].map((c, i) => (
+              <View key={i} style={{ flex: 1, backgroundColor: c, opacity: 0.85 }} />
+            ))}
+          </>
+        ) : block.isBomb ? (
           <Text style={styles.bombEmoji}>💣</Text>
-        ) : block.color === "rainbow" ? (
-          <Text style={styles.rainbowIcon}>🌈</Text>
         ) : block.color === "green" ? (
           <Text style={styles.hpIcon}>❤️</Text>
         ) : (
