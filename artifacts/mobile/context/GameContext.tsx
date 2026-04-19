@@ -143,6 +143,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [damageFloats, setDamageFloats] = useState<DamageFloat[]>([]);
   const [comboCount, setComboCount] = useState(0);
   const floatCounter = useRef(0);
+  // Always-fresh ref so closures can read current grid
+  const gridRef = useRef(grid);
+  useEffect(() => { gridRef.current = grid; }, [grid]);
 
   const addDamageFloat = useCallback(
     (value: number, type: DamageFloat["type"], row: number, col: number) => {
@@ -155,20 +158,23 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const isLinkingRef = useRef(isLinking);
+  useEffect(() => { isLinkingRef.current = isLinking; }, [isLinking]);
+
   const startLink = useCallback(
     (row: number, col: number) => {
-      const cell = grid[row][col];
+      const cell = gridRef.current[row]?.[col];
       if (!cell || cell.isBomb) return;
       setIsLinking(true);
       setLinkPath([[row, col]]);
     },
-    [grid]
+    []
   );
 
   const extendLink = useCallback(
     (row: number, col: number) => {
-      if (!isLinking) return;
-      const cell = grid[row][col];
+      if (!isLinkingRef.current) return;
+      const cell = gridRef.current[row]?.[col];
       if (!cell || cell.isBomb) return;
 
       setLinkPath((prev) => {
@@ -176,54 +182,39 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         const last = prev[prev.length - 1];
         if (last[0] === row && last[1] === col) return prev;
 
-        const alreadyIdx = prev.findIndex(
-          ([r, c]) => r === row && c === col
-        );
+        const alreadyIdx = prev.findIndex(([r, c]) => r === row && c === col);
         if (alreadyIdx >= 0) {
           return prev.slice(0, alreadyIdx + 1);
         }
 
-        const firstCell = grid[prev[0][0]][prev[0][1]];
+        const firstCell = gridRef.current[prev[0][0]][prev[0][1]];
         if (!firstCell) return prev;
-        if (
-          cell.color !== firstCell.color ||
-          cell.level !== firstCell.level
-        )
+        if (cell.color !== firstCell.color || cell.level !== firstCell.level)
           return prev;
         if (!isAdjacent(last, [row, col])) return prev;
         return [...prev, [row, col]];
       });
     },
-    [isLinking, grid]
+    []
   );
 
   const endLink = useCallback(() => {
-    if (!isLinking) return;
+    if (!isLinkingRef.current) return;
     setIsLinking(false);
 
     setLinkPath((path) => {
-      if (path.length < 3) {
-        setLinkPath([]);
-        return [];
-      }
+      if (path.length < 3) return [];
 
       const lastPos = path[path.length - 1];
-      const lastCell = grid[lastPos[0]][lastPos[1]];
-      if (!lastCell) {
-        setLinkPath([]);
-        return [];
-      }
+      const currentGrid = gridRef.current;
+      const lastCell = currentGrid[lastPos[0]][lastPos[1]];
+      if (!lastCell) return [];
 
       const newLevel = Math.min(lastCell.level + 1, 4) as 1 | 2 | 3 | 4;
       const isBomb = newLevel === 4;
+      const mergedBlock: Block = { ...lastCell, level: newLevel, isBomb };
 
-      const mergedBlock: Block = {
-        ...lastCell,
-        level: newLevel,
-        isBomb,
-      };
-
-      const newGrid = grid.map((row) => row.map((cell) => cell));
+      const newGrid = currentGrid.map((r) => r.map((c) => c));
       for (let i = 0; i < path.length - 1; i++) {
         newGrid[path[i][0]][path[i][1]] = null;
       }
@@ -247,17 +238,17 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setComboCount((c) => c + 1);
       setTurn((t) => t + 1);
 
-      setLinkPath([]);
       return [];
     });
-  }, [isLinking, grid, addDamageFloat]);
+  }, [addDamageFloat]);
 
   const handleBombClick = useCallback(
     (row: number, col: number) => {
-      const cell = grid[row][col];
+      const currentGrid = gridRef.current;
+      const cell = currentGrid[row]?.[col];
       if (!cell || !cell.isBomb) return;
 
-      const newGrid = grid.map((r) => r.map((c) => c));
+      const newGrid = currentGrid.map((r) => r.map((c) => c));
       let count = 0;
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
@@ -287,7 +278,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setScore((s) => s + count * 20);
       setTurn((t) => t + 1);
     },
-    [grid, addDamageFloat]
+    [addDamageFloat]
   );
 
   const enemyAttack = useCallback(() => {

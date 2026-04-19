@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import {
   Animated,
   Dimensions,
@@ -17,14 +17,16 @@ const GRID_COLS = 6;
 const GRID_ROWS = 6;
 const PADDING = 10;
 const GAP = 4;
-const CELL_SIZE = Math.floor((SCREEN_W - PADDING * 2 - GAP * (GRID_COLS - 1)) / GRID_COLS);
+const CELL_SIZE = Math.floor(
+  (SCREEN_W - PADDING * 2 - GAP * (GRID_COLS - 1)) / GRID_COLS
+);
 
-const BLOCK_COLORS: Record<BlockColor, { base: string; dark: string; glow: string }> = {
-  red: { base: "#FF4466", dark: "#AA2244", glow: "#FF446655" },
-  blue: { base: "#4488FF", dark: "#226699", glow: "#4488FF55" },
-  green: { base: "#44CC66", dark: "#227744", glow: "#44CC6655" },
-  yellow: { base: "#FFCC22", dark: "#AA8800", glow: "#FFCC2255" },
-  purple: { base: "#BB44FF", dark: "#771EAA", glow: "#BB44FF55" },
+const BLOCK_COLORS: Record<BlockColor, { base: string; dark: string }> = {
+  red: { base: "#FF4466", dark: "#AA2244" },
+  blue: { base: "#4488FF", dark: "#226699" },
+  green: { base: "#44CC66", dark: "#227744" },
+  yellow: { base: "#FFCC22", dark: "#AA8800" },
+  purple: { base: "#BB44FF", dark: "#771EAA" },
 };
 
 const LEVEL_SIZES: Record<number, number> = {
@@ -36,23 +38,17 @@ const LEVEL_SIZES: Record<number, number> = {
 
 function BlockCell({
   block,
-  row,
-  col,
   isSelected,
   isPath,
-  onBombPress,
 }: {
   block: Block;
-  row: number;
-  col: number;
   isSelected: boolean;
   isPath: boolean;
-  onBombPress: (r: number, c: number) => void;
 }) {
-  const colors = BLOCK_COLORS[block.color];
+  const blockColors = BLOCK_COLORS[block.color];
   const size = LEVEL_SIZES[block.level];
   const pulseAnim = useRef(new Animated.Value(1)).current;
-  const dropAnim = useRef(new Animated.Value(-CELL_SIZE)).current;
+  const dropAnim = useRef(new Animated.Value(-CELL_SIZE * 0.5)).current;
   const mountRef = useRef(false);
 
   useEffect(() => {
@@ -60,8 +56,8 @@ function BlockCell({
       mountRef.current = true;
       Animated.spring(dropAnim, {
         toValue: 0,
-        speed: 18,
-        bounciness: 6,
+        speed: 20,
+        bounciness: 5,
         useNativeDriver: true,
       }).start();
     }
@@ -69,32 +65,26 @@ function BlockCell({
 
   useEffect(() => {
     if (block.isBomb) {
-      Animated.loop(
+      const loop = Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, { toValue: 1.15, duration: 400, useNativeDriver: true }),
           Animated.timing(pulseAnim, { toValue: 0.9, duration: 400, useNativeDriver: true }),
         ])
-      ).start();
+      );
+      loop.start();
+      return () => loop.stop();
     } else {
-      pulseAnim.stopAnimation();
       pulseAnim.setValue(1);
     }
   }, [block.isBomb]);
 
-  const selectScale = isSelected ? 1.1 : isPath ? 1.05 : 1;
+  const scale = block.isBomb ? pulseAnim : isSelected ? 1.12 : isPath ? 1.06 : 1;
 
-  const content = (
+  return (
     <Animated.View
       style={[
         styles.cellOuter,
-        {
-          width: CELL_SIZE,
-          height: CELL_SIZE,
-          transform: [
-            { translateY: dropAnim },
-            { scale: block.isBomb ? pulseAnim : selectScale },
-          ],
-        },
+        { width: CELL_SIZE, height: CELL_SIZE, transform: [{ translateY: dropAnim }, { scale }] },
       ]}
     >
       <View
@@ -104,14 +94,9 @@ function BlockCell({
             width: size,
             height: size,
             borderRadius: size / 2,
-            backgroundColor: colors.base,
-            borderColor: isSelected
-              ? "#FFFFFF"
-              : block.isBomb
-              ? "#FFD700"
-              : colors.dark,
+            backgroundColor: blockColors.base,
+            borderColor: isSelected ? "#FFFFFF" : block.isBomb ? "#FFD700" : blockColors.dark,
             borderWidth: isSelected ? 3 : block.isBomb ? 3 : 2,
-            elevation: block.isBomb ? 10 : 4,
           },
         ]}
       >
@@ -121,30 +106,9 @@ function BlockCell({
           <Text style={styles.levelText}>{block.level}</Text>
         )}
       </View>
-      {(isSelected || isPath) && (
-        <View
-          style={[
-            styles.selectionGlow,
-            { borderColor: "#FFFFFF", shadowColor: "#FFFFFF" },
-          ]}
-        />
-      )}
+      {(isSelected || isPath) && <View style={styles.selectionGlow} />}
     </Animated.View>
   );
-
-  if (block.isBomb) {
-    return (
-      <TouchableOpacity
-        testID={`cell-${row}-${col}`}
-        onPress={() => onBombPress(row, col)}
-        activeOpacity={0.7}
-      >
-        {content}
-      </TouchableOpacity>
-    );
-  }
-
-  return <View testID={`cell-${row}-${col}`}>{content}</View>;
 }
 
 function LinkLine({ path }: { path: [number, number][] }) {
@@ -153,9 +117,9 @@ function LinkLine({ path }: { path: [number, number][] }) {
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {path.slice(0, -1).map((pos, i) => {
         const next = path[i + 1];
-        const x1 = pos[1] * (CELL_SIZE + GAP) + CELL_SIZE / 2 + PADDING;
+        const x1 = pos[1] * (CELL_SIZE + GAP) + CELL_SIZE / 2;
         const y1 = pos[0] * (CELL_SIZE + GAP) + CELL_SIZE / 2;
-        const x2 = next[1] * (CELL_SIZE + GAP) + CELL_SIZE / 2 + PADDING;
+        const x2 = next[1] * (CELL_SIZE + GAP) + CELL_SIZE / 2;
         const y2 = next[0] * (CELL_SIZE + GAP) + CELL_SIZE / 2;
         const dx = x2 - x1;
         const dy = y2 - y1;
@@ -170,7 +134,7 @@ function LinkLine({ path }: { path: [number, number][] }) {
               top: y1 - 3,
               width: length,
               height: 6,
-              backgroundColor: "rgba(255,255,255,0.6)",
+              backgroundColor: "rgba(255,255,255,0.65)",
               borderRadius: 3,
               transform: [{ rotate: `${angle}deg` }],
               transformOrigin: "0 50%",
@@ -182,137 +146,137 @@ function LinkLine({ path }: { path: [number, number][] }) {
   );
 }
 
+// Convert locationX/Y (relative to the gridWrapper view) into row/col.
+// The grid is horizontally centered inside gridWrapper; total grid width ≈ SCREEN_W
+// so horizontal offset is 0. We only need to account for paddingHorizontal (PADDING).
+function pointToCell(lx: number, ly: number): [number, number] | null {
+  const adjX = lx - PADDING;
+  const adjY = ly;
+  if (adjX < 0 || adjY < 0) return null;
+  const col = Math.floor(adjX / (CELL_SIZE + GAP));
+  const row = Math.floor(adjY / (CELL_SIZE + GAP));
+  if (row < 0 || row >= GRID_ROWS || col < 0 || col >= GRID_COLS) return null;
+  return [row, col];
+}
+
 export default function PuzzleGrid() {
   const colors = useColors();
-  const { grid, linkPath, startLink, extendLink, endLink, handleBombClick, isLinking } =
-    useGame();
-  const gridRef = useRef<View>(null);
-  const [gridLayout, setGridLayout] = useState({ x: 0, y: 0 });
+  const {
+    grid,
+    linkPath,
+    startLink,
+    extendLink,
+    endLink,
+    handleBombClick,
+    isLinking,
+  } = useGame();
 
-  const getCell = useCallback(
-    (px: number, py: number): [number, number] | null => {
-      const relX = px - gridLayout.x;
-      const relY = py - gridLayout.y;
-      const col = Math.floor(relX / (CELL_SIZE + GAP));
-      const row = Math.floor(relY / (CELL_SIZE + GAP));
-      if (row < 0 || row >= GRID_ROWS || col < 0 || col >= GRID_COLS) return null;
-      return [row, col];
-    },
-    [gridLayout]
-  );
+  // Keep latest callbacks in refs to avoid stale closures in PanResponder
+  const startLinkRef = useRef(startLink);
+  const extendLinkRef = useRef(extendLink);
+  const endLinkRef = useRef(endLink);
+  const handleBombRef = useRef(handleBombClick);
+
+  useEffect(() => { startLinkRef.current = startLink; }, [startLink]);
+  useEffect(() => { extendLinkRef.current = extendLink; }, [extendLink]);
+  useEffect(() => { endLinkRef.current = endLink; }, [endLink]);
+  useEffect(() => { handleBombRef.current = handleBombClick; }, [handleBombClick]);
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponderCapture: () => true,
       onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) => {
-        const { pageX, pageY } = e.nativeEvent;
-        const cell = getCell(pageX, pageY);
-        if (cell) startLink(cell[0], cell[1]);
+      onMoveShouldSetPanResponderCapture: () => true,
+      onPanResponderGrant: (evt) => {
+        // locationX/Y are relative to the responder View — no coordinate mapping needed
+        const { locationX, locationY } = evt.nativeEvent;
+        const cell = pointToCell(locationX, locationY);
+        if (cell) startLinkRef.current(cell[0], cell[1]);
       },
-      onPanResponderMove: (e) => {
-        const { pageX, pageY } = e.nativeEvent;
-        const cell = getCell(pageX, pageY);
-        if (cell) extendLink(cell[0], cell[1]);
+      onPanResponderMove: (evt) => {
+        const { locationX, locationY } = evt.nativeEvent;
+        const cell = pointToCell(locationX, locationY);
+        if (cell) extendLinkRef.current(cell[0], cell[1]);
       },
       onPanResponderRelease: () => {
-        endLink();
+        endLinkRef.current();
       },
       onPanResponderTerminate: () => {
-        endLink();
+        endLinkRef.current();
       },
     })
   ).current;
 
-  useEffect(() => {
-    const responder = PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (e) => {
-        const { pageX, pageY } = e.nativeEvent;
-        const cell = getCell(pageX, pageY);
-        if (cell) startLink(cell[0], cell[1]);
-      },
-      onPanResponderMove: (e) => {
-        const { pageX, pageY } = e.nativeEvent;
-        const cell = getCell(pageX, pageY);
-        if (cell) extendLink(cell[0], cell[1]);
-      },
-      onPanResponderRelease: () => {
-        endLink();
-      },
-      onPanResponderTerminate: () => {
-        endLink();
-      },
-    });
-  }, [getCell, startLink, extendLink, endLink]);
-
-  const isInPath = (row: number, col: number) =>
-    linkPath.some(([r, c]) => r === row && c === col);
-  const isSelected = (row: number, col: number) => {
-    if (linkPath.length === 0) return false;
-    const last = linkPath[linkPath.length - 1];
-    return last[0] === row && last[1] === col;
-  };
+  const isInPath = useCallback(
+    (row: number, col: number) => linkPath.some(([r, c]) => r === row && c === col),
+    [linkPath]
+  );
+  const isLastInPath = useCallback(
+    (row: number, col: number) => {
+      if (linkPath.length === 0) return false;
+      const last = linkPath[linkPath.length - 1];
+      return last[0] === row && last[1] === col;
+    },
+    [linkPath]
+  );
 
   const selectedCell =
-    linkPath.length > 0
-      ? grid[linkPath[0][0]][linkPath[0][1]]
-      : null;
+    linkPath.length > 0 ? grid[linkPath[0][0]]?.[linkPath[0][1]] : null;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.puzzleBg }]}>
       <View style={styles.statusBar}>
         <Text style={styles.statusLabel}>
           {isLinking
-            ? `Linking ${linkPath.length} blocks${selectedCell ? ` (Lv.${selectedCell.level} ${selectedCell.color})` : ""}`
-            : "Drag to link blocks · Tap 💣 to blast"}
+            ? `연결 중: ${linkPath.length}개${selectedCell ? ` (Lv.${selectedCell.level} ${selectedCell.color})` : ""}`
+            : "드래그로 블록 연결 · 💣 탭으로 폭발"}
         </Text>
         {linkPath.length >= 3 && (
           <View style={styles.readyBadge}>
-            <Text style={styles.readyText}>READY!</Text>
+            <Text style={styles.readyText}>MERGE!</Text>
           </View>
         )}
       </View>
 
-      <View
-        ref={gridRef}
-        style={[styles.grid, { paddingHorizontal: PADDING }]}
-        onLayout={(e) => {
-          if (gridRef.current) {
-            gridRef.current.measure((fx, fy, w, h, px, py) => {
-              setGridLayout({ x: px + PADDING, y: py });
-            });
-          }
-        }}
-        {...panResponder.panHandlers}
-      >
-        {grid.map((row, ri) => (
-          <View key={ri} style={styles.row}>
-            {row.map((cell, ci) => {
-              if (!cell) {
+      {/* The grid takes up the full remaining area and handles PanResponder */}
+      <View style={styles.gridWrapper} {...panResponder.panHandlers}>
+        <View style={styles.grid}>
+          {grid.map((row, ri) => (
+            <View key={ri} style={styles.row}>
+              {row.map((cell, ci) => {
+                if (!cell) {
+                  return <View key={ci} style={{ width: CELL_SIZE, height: CELL_SIZE }} />;
+                }
+                if (cell.isBomb) {
+                  return (
+                    <TouchableOpacity
+                      key={`${ri}-${ci}`}
+                      onPress={() => handleBombRef.current(ri, ci)}
+                      activeOpacity={0.7}
+                      testID={`cell-${ri}-${ci}`}
+                    >
+                      <BlockCell
+                        block={cell}
+                        isSelected={isLastInPath(ri, ci)}
+                        isPath={isInPath(ri, ci)}
+                      />
+                    </TouchableOpacity>
+                  );
+                }
                 return (
-                  <View
-                    key={ci}
-                    style={{ width: CELL_SIZE, height: CELL_SIZE }}
+                  <BlockCell
+                    key={`${ri}-${ci}`}
+                    block={cell}
+                    isSelected={isLastInPath(ri, ci)}
+                    isPath={isInPath(ri, ci)}
                   />
                 );
-              }
-              return (
-                <BlockCell
-                  key={`${ri}-${ci}`}
-                  block={cell}
-                  row={ri}
-                  col={ci}
-                  isSelected={isSelected(ri, ci)}
-                  isPath={isInPath(ri, ci)}
-                  onBombPress={handleBombClick}
-                />
-              );
-            })}
-          </View>
-        ))}
-        <LinkLine path={linkPath} />
+              })}
+            </View>
+          ))}
+          <LinkLine path={linkPath} />
+        </View>
       </View>
     </View>
   );
@@ -349,16 +313,18 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 1,
   },
-  grid: {
+  gridWrapper: {
     flex: 1,
+    alignItems: "center",
     justifyContent: "center",
+  },
+  grid: {
+    paddingHorizontal: PADDING,
   },
   row: {
     flexDirection: "row",
     gap: GAP,
     marginBottom: GAP,
-    alignItems: "center",
-    justifyContent: "center",
   },
   cellOuter: {
     alignItems: "center",
@@ -369,7 +335,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   levelText: {
-    color: "rgba(255,255,255,0.9)",
+    color: "rgba(255,255,255,0.95)",
     fontWeight: "900",
     fontSize: 14,
   },
@@ -382,5 +348,6 @@ const styles = StyleSheet.create({
     height: CELL_SIZE - 2,
     borderRadius: (CELL_SIZE - 2) / 2,
     borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.6)",
   },
 });
