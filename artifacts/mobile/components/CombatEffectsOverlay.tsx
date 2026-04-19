@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Dimensions, StyleSheet, Text, View } from "react-native";
+import { Animated, Dimensions, Platform, StyleSheet, Text, View } from "react-native";
 import { useGame, Element } from "@/context/GameContext";
 import { playAllyAttack, playBossAttack } from "@/utils/SoundManager";
 
@@ -14,8 +14,8 @@ const ELEMENT_COLORS: Record<Element, string> = {
 };
 
 const ELEMENTS: Element[] = ["fire", "water", "heal", "light", "wind"];
-const PARTICLES_PER_EL = 5;
-const PARTICLE_SIZES   = [12, 8, 10, 6, 9];
+const PARTICLES_PER_EL = 8;  // Increased for more Crash Fever-style density
+const PARTICLE_SIZES   = [14, 9, 12, 7, 11, 8, 13, 6];
 
 // Approximate screen positions (fractions)
 const BOSS_HIT_X  = W * 0.50;
@@ -76,7 +76,6 @@ function DmgTextItem({ slot }: {
 
 export default function CombatEffectsOverlay() {
   const { combatHits } = useGame();
-  const lastHitId = useRef<string | null>(null);
   const [renderTick, setRenderTick] = useState(0);
   const forceUpdate = useCallback(() => setRenderTick((t) => t + 1), []);
 
@@ -180,36 +179,109 @@ export default function CombatEffectsOverlay() {
     Animated.timing(invertOp, { toValue: 0, duration: 160, useNativeDriver: true }).start();
   }, [invertOp]);
 
-  // ── Watch combatHits ───────────────────────────────────────────────────────
+  // ── Element-colored edge vignette (Crash Fever-style) ─────────────────────
+  const [edgeColor, setEdgeColor] = useState("#FF5500");
+  const edgeOp      = useRef(new Animated.Value(0)).current;
+  const edgeAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  const triggerEdgeFlash = useCallback((element: Element, strong: boolean) => {
+    setEdgeColor(ELEMENT_COLORS[element]);
+    edgeAnimRef.current?.stop();
+    edgeAnimRef.current = Animated.sequence([
+      Animated.timing(edgeOp, { toValue: strong ? 0.55 : 0.32, duration: 60,  useNativeDriver: true }),
+      Animated.timing(edgeOp, { toValue: 0,                    duration: 350, useNativeDriver: true }),
+    ]);
+    edgeAnimRef.current.start();
+  }, [edgeOp]);
+
+  // ── Impact rings pool (Crash Fever concentric rings) ─────────────────────
+  const RING_POOL = 9;
+  const rings = useRef(
+    Array.from({ length: RING_POOL }, (_, i) => ({
+      scale: new Animated.Value(0),
+      op:    new Animated.Value(0),
+      posX:  { current: W * 0.5 as number },
+      posY:  { current: H * 0.2 as number },
+      color: { current: "#FF5500" as string },
+      size:  { current: 30 + (i % 3) * 22 as number },
+      free:  true,
+    }))
+  ).current;
+
+  const launchRing = useCallback((tx: number, ty: number, color: string, strong: boolean) => {
+    const count = strong ? 3 : 2;
+    let launched = 0;
+    for (const r of rings) {
+      if (!r.free || launched >= count) continue;
+      r.free = false;
+      r.posX.current  = tx;
+      r.posY.current  = ty;
+      r.color.current = color;
+      r.size.current  = 28 + launched * 22;
+      r.scale.setValue(0.2);
+      r.op.setValue(strong ? 0.85 : 0.7);
+      const dur = 380 + launched * 60;
+      Animated.parallel([
+        Animated.timing(r.scale, { toValue: 1 + launched * 0.5, duration: dur, useNativeDriver: true }),
+        Animated.timing(r.op,    { toValue: 0,                  duration: dur, useNativeDriver: true }),
+      ]).start(() => { r.free = true; });
+      launched++;
+    }
+    if (launched > 0) forceUpdate();
+  }, [rings, forceUpdate]);
+
+  // ── Watch combatHits — process ALL new hits, not just the latest ──────────
+  const processedIds = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (!combatHits.length) return;
-    const latest = combatHits[combatHits.length - 1];
-    if (latest.id === lastHitId.current) return;
-    lastHitId.current = latest.id;
 
-    const hitX = latest.targetType === "boss"
-      ? BOSS_HIT_X
-      : ALLY_HIT_X[latest.allyIdx ?? 0];
-    const hitY = latest.targetType === "boss"
-      ? BOSS_HIT_Y
-      : ALLY_HIT_Y;
+    const newHits = combatHits.filter((h) => !processedIds.current.has(h.id));
+    if (!newHits.length) return;
 
-    const isCrit     = latest.damage > 6000;
-    const pCount     = latest.strong ? 9 : isCrit ? 6 : 4;
+    newHits.forEach((hit, batchIdx) => {
+      processedIds.current.add(hit.id);
+      // Stagger simultaneous hits slightly so particles don't overlap exactly
+      const delay = batchIdx * 40;
 
-    triggerHitStop(latest.strong ?? false);
-    if (latest.strong) setTimeout(triggerInvert, 30);
+      setTimeout(() => {
+        const hitX = hit.targetType === "boss"
+          ? BOSS_HIT_X
+          : ALLY_HIT_X[hit.allyIdx ?? 0];
+        const hitY = hit.targetType === "boss"
+          ? BOSS_HIT_Y
+          : ALLY_HIT_Y;
 
-    if (latest.targetType === "boss") {
-      playAllyAttack(latest.element);
-    } else {
-      playBossAttack();
+        const isCrit = hit.damage > 6000;
+        const pCount = hit.strong ? 9 : isCrit ? 6 : 4;
+
+        const color = hit.targetType === "boss"
+          ? ELEMENT_COLORS[hit.element]
+          : "#FF2222";
+
+        triggerHitStop(hit.strong ?? false);
+        if (hit.strong) setTimeout(triggerInvert, 30);
+        triggerEdgeFlash(hit.element, hit.strong ?? false);
+
+        if (hit.targetType === "boss") {
+          playAllyAttack(hit.element);
+        } else {
+          playBossAttack();
+        }
+
+        setTimeout(() => {
+          launchParticles(hitX, hitY, hit.element, pCount);
+          launchDmgText(hitX, hitY, hit.damage, isCrit);
+          launchRing(hitX, hitY, color, hit.strong ?? false);
+        }, 55);
+      }, delay);
+    });
+
+    // Cleanup old processed IDs to prevent memory leak
+    if (processedIds.current.size > 200) {
+      const arr = [...processedIds.current];
+      arr.slice(0, 100).forEach((id) => processedIds.current.delete(id));
     }
-
-    setTimeout(() => {
-      launchParticles(hitX, hitY, latest.element, pCount);
-      launchDmgText(hitX, hitY, latest.damage, isCrit);
-    }, 55);
   }, [combatHits]);
 
   return (
@@ -255,6 +327,70 @@ export default function CombatEffectsOverlay() {
         } as any]}
         pointerEvents="none"
       />
+
+      {/* Crash Fever-style element edge vignette — matches attacking element color */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { opacity: edgeOp }]}
+      >
+        {/* Top edge */}
+        <Animated.View style={{
+          position: "absolute", top: 0, left: 0, right: 0, height: H * 0.22,
+          backgroundColor: edgeColor,
+          opacity: 0.6,
+          ...(Platform.OS === "web" ? {
+            background: `linear-gradient(to bottom, ${edgeColor}99 0%, transparent 100%)`,
+          } : {}),
+        } as any} />
+        {/* Bottom edge */}
+        <Animated.View style={{
+          position: "absolute", bottom: 0, left: 0, right: 0, height: H * 0.22,
+          backgroundColor: edgeColor,
+          opacity: 0.6,
+          ...(Platform.OS === "web" ? {
+            background: `linear-gradient(to top, ${edgeColor}99 0%, transparent 100%)`,
+          } : {}),
+        } as any} />
+        {/* Left edge */}
+        <Animated.View style={{
+          position: "absolute", top: 0, left: 0, bottom: 0, width: W * 0.15,
+          backgroundColor: edgeColor,
+          opacity: 0.5,
+          ...(Platform.OS === "web" ? {
+            background: `linear-gradient(to right, ${edgeColor}99 0%, transparent 100%)`,
+          } : {}),
+        } as any} />
+        {/* Right edge */}
+        <Animated.View style={{
+          position: "absolute", top: 0, right: 0, bottom: 0, width: W * 0.15,
+          backgroundColor: edgeColor,
+          opacity: 0.5,
+          ...(Platform.OS === "web" ? {
+            background: `linear-gradient(to left, ${edgeColor}99 0%, transparent 100%)`,
+          } : {}),
+        } as any} />
+      </Animated.View>
+
+      {/* Crash Fever concentric impact rings */}
+      {rings.map((r, i) => (
+        <Animated.View
+          key={`ring${i}`}
+          pointerEvents="none"
+          style={{
+            position:      "absolute",
+            left:          r.posX.current - r.size.current,
+            top:           r.posY.current - r.size.current,
+            width:         r.size.current * 2,
+            height:        r.size.current * 2,
+            borderRadius:  r.size.current,
+            borderWidth:   3,
+            borderColor:   r.color.current,
+            backgroundColor: "transparent",
+            transform:     [{ scale: r.scale }],
+            opacity:       r.op,
+          }}
+        />
+      ))}
     </View>
   );
 }

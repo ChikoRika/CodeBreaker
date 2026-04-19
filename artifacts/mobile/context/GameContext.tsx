@@ -2,6 +2,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -336,6 +337,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const floatCounter        = useRef(0);
   const eventCounter        = useRef(0);
   const allySkillGaugesRef  = useRef<number[]>([0, 0, 0]);
+  const comboCountRef       = useRef(0);
 
   const syncGrid    = (g: Cell[][]) => { gridRef.current   = g; setGrid(g); };
   const syncBoss    = (b: Boss)     => { bossRef.current   = b; setBoss(b); };
@@ -373,6 +375,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         stopFeverTimer();
         isFeverRef.current    = false;
         feverGaugeRef.current = 0;
+        comboCountRef.current = 0;
         const freshGrid = makeGrid();
         gridRef.current = freshGrid;
         setGrid(freshGrid);
@@ -380,6 +383,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         setFeverGauge(0);
         setFeverSecsLeft(0);
         setFeverTimerPct(0);
+        setComboCount(0);
       } else {
         setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
         setFeverTimerPct(Math.min(1, feverTimerMsRef.current / FEVER_BASE_MS));
@@ -560,9 +564,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     let isAttackStroke = false;
 
+    // 피버 중 콤보 계수 (콤보 1개당 +20% 데미지/힐 강화)
+    const comboMult = isFeverRef.current && comboCountRef.current > 0
+      ? 1 + comboCountRef.current * 0.20
+      : 1;
+
     if (element === "heal") {
-      // Green: heal ALL allies, level multiplied
-      healAllAllies(1500 * blockCount * levelMult);
+      // Green: heal ALL allies, level multiplied + combo
+      healAllAllies(Math.floor(1500 * blockCount * levelMult * comboMult));
 
     } else if (element === "water") {
       // Blue: skill gauge — NO damage
@@ -574,17 +583,17 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setAllySkillGauges([...newGauges]);
 
     } else if (element === "light") {
-      // Yellow: ALL allies attack
+      // Yellow: ALL allies attack + combo
       alliesRef.current.forEach((ally) => {
         if (ally.hp > 0) {
           const coeff = blockCount * levelMult;
-          damageBoss(calcDamage(ally.atk, coeff, bossRef.current.def), ally.element);
+          damageBoss(Math.floor(calcDamage(ally.atk, coeff, bossRef.current.def) * comboMult), ally.element);
         }
       });
       isAttackStroke = true;
 
     } else {
-      // Red (fire) or Purple (wind): current ally attacks
+      // Red (fire) or Purple (wind): current ally attacks + combo
       const ally = alliesRef.current[currentAllyIdxRef.current];
       if (ally && ally.hp > 0) {
         let coeff: number;
@@ -597,7 +606,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           // Red: 2 per block
           coeff = blockCount * 2 * levelMult;
         }
-        damageBoss(calcDamage(ally.atk, coeff, bossRef.current.def), ally.element);
+        damageBoss(Math.floor(calcDamage(ally.atk, coeff, bossRef.current.def) * comboMult), ally.element);
       }
       isAttackStroke = true;
     }
@@ -605,17 +614,17 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (isAttackStroke) increaseRage();
 
     setScore((s) => s + blockCount * 10);
-    setComboCount((c) => c + 1);
     setTurn((t) => t + 1);
 
-    // Fever gauge / extension — reduced gain per chain to make it harder
+    // 피버 고정 5초 — 추가 타임 없음, 콤보는 피버에서만 카운트
     if (isFeverRef.current) {
-      const remaining = FEVER_MAX_MS - feverTimerMsRef.current;
-      const gainFrac  = Math.max(0, remaining / FEVER_MAX_MS);
-      const addMs     = Math.round(blockCount * 150 * gainFrac); // was 300, now 150
-      feverTimerMsRef.current = Math.min(feverTimerMsRef.current + addMs, FEVER_MAX_MS);
-      setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
+      // 피버 중: 콤보 증가
+      comboCountRef.current += 1;
+      setComboCount((c) => c + 1);
     } else {
+      // 비피버: 콤보 리셋 + 피버 게이지 증가
+      comboCountRef.current = 0;
+      setComboCount(0);
       const fi = blockCount * mergeLevel * 4;
       const ng = Math.min(FEVER_MAX, feverGaugeRef.current + fi);
       feverGaugeRef.current = ng;
@@ -745,6 +754,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     allySkillGauges,
     startLink, extendLink, endLink, handleBombTap, useAllySkill, resetGame,
   };
+
+  // ── Cleanup fever timer on unmount to prevent state-update-after-unmount ──
+  useEffect(() => {
+    return () => {
+      if (feverIntervalRef.current) {
+        clearInterval(feverIntervalRef.current);
+        feverIntervalRef.current = null;
+      }
+    };
+  }, []);
 
   return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
 }

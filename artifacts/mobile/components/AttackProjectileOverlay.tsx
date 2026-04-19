@@ -92,7 +92,7 @@ function Beam({ b }: { b: BeamData }) {
         transform:   [{ scale: flash.interpolate({ inputRange: [0, 1], outputRange: [0.3, 2.2] }) }],
       }} />
 
-      {/* Impact ring */}
+      {/* Impact ring 1 — innermost, fastest */}
       <Animated.View style={{
         position:    "absolute",
         left:        x2 - 30,
@@ -103,8 +103,38 @@ function Beam({ b }: { b: BeamData }) {
         borderWidth:  3,
         borderColor:  color,
         backgroundColor: "transparent",
-        opacity:     Animated.multiply(flash, 0.7),
+        opacity:     Animated.multiply(flash, 0.8),
         transform:   [{ scale: flash.interpolate({ inputRange: [0, 1], outputRange: [0.2, 2.8] }) }],
+      }} />
+
+      {/* Impact ring 2 — mid, slightly slower */}
+      <Animated.View style={{
+        position:    "absolute",
+        left:        x2 - 40,
+        top:         y2 - 40,
+        width:       80,
+        height:      80,
+        borderRadius: 40,
+        borderWidth:  2.5,
+        borderColor:  color,
+        backgroundColor: "transparent",
+        opacity:     Animated.multiply(flash, 0.5),
+        transform:   [{ scale: flash.interpolate({ inputRange: [0, 1], outputRange: [0.1, 2.2] }) }],
+      }} />
+
+      {/* Impact ring 3 — outermost, slowest */}
+      <Animated.View style={{
+        position:    "absolute",
+        left:        x2 - 55,
+        top:         y2 - 55,
+        width:       110,
+        height:      110,
+        borderRadius: 55,
+        borderWidth:  2,
+        borderColor:  color,
+        backgroundColor: "transparent",
+        opacity:     Animated.multiply(flash, 0.3),
+        transform:   [{ scale: flash.interpolate({ inputRange: [0, 1], outputRange: [0.05, 1.8] }) }],
       }} />
     </View>
   );
@@ -114,57 +144,70 @@ function Beam({ b }: { b: BeamData }) {
 
 export default function AttackProjectileOverlay() {
   const { combatHits } = useGame();
-  const lastHitId      = useRef<string | null>(null);
+  const processedIds   = useRef<Set<string>>(new Set());
   const [beams, setBeams] = useState<BeamData[]>([]);
 
   useEffect(() => {
     if (!combatHits.length) return;
-    const hit = combatHits[combatHits.length - 1];
-    if (hit.id === lastHitId.current) return;
-    lastHitId.current = hit.id;
 
-    const ai = hit.allyIdx ?? 0;
-    let x1: number, y1: number, x2: number, y2: number;
+    const newHits = combatHits.filter((h) => !processedIds.current.has(h.id));
+    if (!newHits.length) return;
 
-    if (hit.targetType === "boss") {
-      x1 = ALLY_X[ai]; y1 = ALLY_Y;
-      x2 = BOSS_X;     y2 = BOSS_Y;
-    } else {
-      x1 = BOSS_X; y1 = BOSS_Y;
-      x2 = ALLY_X[ai]; y2 = ALLY_Y;
+    newHits.forEach((hit, batchIdx) => {
+      processedIds.current.add(hit.id);
+      const delay = batchIdx * 50;
+
+      setTimeout(() => {
+        const ai = hit.allyIdx ?? 0;
+        let x1: number, y1: number, x2: number, y2: number;
+
+        if (hit.targetType === "boss") {
+          x1 = ALLY_X[ai]; y1 = ALLY_Y;
+          x2 = BOSS_X;     y2 = BOSS_Y;
+        } else {
+          x1 = BOSS_X; y1 = BOSS_Y;
+          x2 = ALLY_X[ai]; y2 = ALLY_Y;
+        }
+
+        const color = hit.targetType === "boss"
+          ? EL_COLORS[hit.element]
+          : "#FF2222";
+
+        const glow  = new Animated.Value(0);
+        const core  = new Animated.Value(0);
+        const flash = new Animated.Value(0);
+        const key   = `${hit.id}_proj_${batchIdx}`;
+
+        setBeams((prev) => [...prev.slice(-6), { key, x1, y1, x2, y2, color, glow, core, flash }]);
+
+        Animated.parallel([
+          Animated.sequence([
+            Animated.timing(glow, { toValue: 0.40, duration: 60,  useNativeDriver: true }),
+            Animated.timing(glow, { toValue: 0.28, duration: 100, useNativeDriver: true }),
+            Animated.timing(glow, { toValue: 0,    duration: 120, useNativeDriver: true }),
+          ]),
+          Animated.sequence([
+            Animated.timing(core, { toValue: 1,    duration: 150, useNativeDriver: true }),
+            Animated.timing(core, { toValue: 0,    duration: 100, useNativeDriver: true }),
+          ]),
+        ]).start();
+
+        setTimeout(() => {
+          Animated.sequence([
+            Animated.timing(flash, { toValue: 1, duration: 60,  useNativeDriver: true }),
+            Animated.timing(flash, { toValue: 0, duration: 200, useNativeDriver: true }),
+          ]).start(() => {
+            setBeams((prev) => prev.filter((b) => b.key !== key));
+          });
+        }, 130);
+      }, delay);
+    });
+
+    // Cleanup processed IDs to prevent unbounded growth
+    if (processedIds.current.size > 200) {
+      const arr = [...processedIds.current];
+      arr.slice(0, 100).forEach((id) => processedIds.current.delete(id));
     }
-
-    const color = hit.targetType === "boss"
-      ? EL_COLORS[hit.element]
-      : "#FF2222";
-
-    const glow  = new Animated.Value(0);
-    const core  = new Animated.Value(0);
-    const flash = new Animated.Value(0);
-    const key   = `${hit.id}_proj`;
-
-    setBeams((prev) => [...prev.slice(-4), { key, x1, y1, x2, y2, color, glow, core, flash }]);
-
-    Animated.parallel([
-      Animated.sequence([
-        Animated.timing(glow, { toValue: 0.40, duration: 60,  useNativeDriver: true }),
-        Animated.timing(glow, { toValue: 0.28, duration: 100, useNativeDriver: true }),
-        Animated.timing(glow, { toValue: 0,    duration: 120, useNativeDriver: true }),
-      ]),
-      Animated.sequence([
-        Animated.timing(core, { toValue: 1,    duration: 150, useNativeDriver: true }),
-        Animated.timing(core, { toValue: 0,    duration: 100, useNativeDriver: true }),
-      ]),
-    ]).start();
-
-    setTimeout(() => {
-      Animated.sequence([
-        Animated.timing(flash, { toValue: 1, duration: 60,  useNativeDriver: true }),
-        Animated.timing(flash, { toValue: 0, duration: 200, useNativeDriver: true }),
-      ]).start(() => {
-        setBeams((prev) => prev.filter((b) => b.key !== key));
-      });
-    }, 130);
   }, [combatHits]);
 
   return (

@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import BattleArea from "@/components/BattleArea";
 import PuzzleGrid from "@/components/PuzzleGrid";
@@ -20,6 +20,8 @@ import AttackProjectileOverlay from "@/components/AttackProjectileOverlay";
 import { GameProvider, useGame, Element } from "@/context/GameContext";
 import { playFeverStart } from "@/utils/SoundManager";
 import { playBattleBGM, stopBattleBGM, stopHomeBGM, playHomeBGM } from "@/utils/AudioManager";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { GameErrorFallback } from "@/components/GameErrorFallback";
 
 const { width: W, height: H } = Dimensions.get("window");
 
@@ -113,6 +115,7 @@ function DamageFloats() {
 
 function GameUI() {
   const insets  = useSafeAreaInsets();
+  const { dungeonId, returnTileId } = useLocalSearchParams<{ dungeonId?: string; returnTileId?: string }>();
   const { allies, boss, isFever, bossSkillEffect, combatHits } = useGame();
 
   const shakeX         = useRef(new Animated.Value(0)).current;
@@ -234,7 +237,10 @@ function GameUI() {
           <Text style={styles.endSub}>{bossDead ? "보스를 물리쳤습니다!" : "아군이 전멸했습니다..."}</Text>
           <TouchableOpacity
             style={styles.confirmBtn}
-            onPress={() => router.replace("/dungeon-move" as any)}
+            onPress={() => router.replace({
+              pathname: "/dungeon-move",
+              params: { dungeonId: dungeonId ?? "1", returnTileId: returnTileId ?? "0" },
+            } as any)}
             activeOpacity={0.8}
           >
             <Text style={styles.confirmBtnText}>확인</Text>
@@ -246,11 +252,19 @@ function GameUI() {
   );
 }
 
-export default function BattleScreen() {
+function BattleScreenInner() {
   return (
     <GameProvider>
       <GameUI />
     </GameProvider>
+  );
+}
+
+export default function BattleScreen() {
+  return (
+    <ErrorBoundary FallbackComponent={GameErrorFallback}>
+      <BattleScreenInner />
+    </ErrorBoundary>
   );
 }
 

@@ -11,10 +11,12 @@ let _masterGain: GainNode | null = null;
 let _vol = 0.72;
 
 function ac(): AudioContext | null {
-  if (typeof AudioContext === "undefined" && typeof (window as any).webkitAudioContext === "undefined") return null;
-  if (!_ctx) {
+  if (typeof window === "undefined") return null;
+  const AC = (window as any).AudioContext ?? (window as any).webkitAudioContext;
+  if (!AC) return null;
+  if (!_ctx || _ctx.state === "closed") {
     try {
-      _ctx = new (AudioContext || (window as any).webkitAudioContext)();
+      _ctx = new AC();
       _masterGain = _ctx.createGain();
       _masterGain.gain.value = _vol;
       _masterGain.connect(_ctx.destination);
@@ -24,6 +26,16 @@ function ac(): AudioContext | null {
   }
   if (_ctx.state === "suspended") _ctx.resume().catch(() => {});
   return _ctx;
+}
+
+// Unlock AudioContext on first user gesture (iOS Safari requirement)
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  const _unlock = () => {
+    const c = ac();
+    if (c?.state === "suspended") c.resume().catch(() => {});
+  };
+  document.addEventListener("touchstart", _unlock, { capture: true, once: true });
+  document.addEventListener("mousedown",  _unlock, { capture: true, once: true });
 }
 
 function dest(): GainNode | null {

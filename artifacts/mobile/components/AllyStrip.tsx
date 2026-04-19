@@ -1,15 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
+  Easing,
   Image,
   Modal,
-  PanResponder,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useGame, Element, ALLY_DEFS, ALLY_SKILLS, STROKES_PER_TURN, SkillDef } from "@/context/GameContext";
 
 const CHAR_IMAGES = [
@@ -21,6 +20,100 @@ const CHAR_IMAGES = [
 const PORTRAIT_W  = 76;
 const PORTRAIT_H  = 84;
 const CORNER_SIZE = 9;
+
+// ─── Water-fill skill gauge overlay ───────────────────────────────────────────
+
+function WaterFill({ gauge, color }: { gauge: number; color: string }) {
+  const fillAnim = useRef(new Animated.Value(0)).current;
+  const waveX    = useRef(new Animated.Value(0)).current;
+  const glowOp   = useRef(new Animated.Value(0)).current;
+  const prevGauge = useRef(0);
+
+  useEffect(() => {
+    Animated.timing(fillAnim, {
+      toValue: gauge / 100,
+      duration: 700,
+      useNativeDriver: false,
+      easing: Easing.out(Easing.cubic),
+    }).start();
+
+    // Flash glow when gauge increases
+    if (gauge > prevGauge.current) {
+      Animated.sequence([
+        Animated.timing(glowOp, { toValue: 0.45, duration: 150, useNativeDriver: true }),
+        Animated.timing(glowOp, { toValue: 0,    duration: 400, useNativeDriver: true }),
+      ]).start();
+    }
+    prevGauge.current = gauge;
+  }, [gauge]);
+
+  // Continuous wave scroll
+  useEffect(() => {
+    Animated.loop(
+      Animated.timing(waveX, { toValue: 1, duration: 1600, useNativeDriver: true, easing: Easing.linear })
+    ).start();
+    return () => waveX.stopAnimation();
+  }, []);
+
+  const fillH  = fillAnim.interpolate({ inputRange: [0, 1], outputRange: [0, PORTRAIT_H] });
+  const waveT  = waveX.interpolate({ inputRange: [0, 1], outputRange: [-PORTRAIT_W, 0] });
+  const full   = gauge >= 100;
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {/* Water body */}
+      <Animated.View style={[wfStyles.water, {
+        height: fillH,
+        backgroundColor: full ? `${color}70` : `${color}44`,
+      }]}>
+        {/* Wave strip at the top */}
+        <Animated.View style={[wfStyles.waveStrip, {
+          backgroundColor: `${color}88`,
+          transform: [{ translateX: waveT }],
+        }]} />
+        {/* Secondary wave for depth */}
+        <Animated.View style={[wfStyles.waveStrip, wfStyles.waveLag, {
+          backgroundColor: `${color}50`,
+          transform: [{ translateX: waveX.interpolate({ inputRange: [0, 1], outputRange: [0, PORTRAIT_W] }) }],
+        }]} />
+      </Animated.View>
+
+      {/* Gain flash overlay */}
+      <Animated.View style={[StyleSheet.absoluteFill, {
+        backgroundColor: color, opacity: glowOp,
+        borderRadius: 8,
+      }]} />
+
+      {/* "READY" badge when full */}
+      {full && (
+        <View style={[wfStyles.readyBadge, { backgroundColor: color }]}>
+          <Text style={wfStyles.readyTxt}>READY</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const wfStyles = StyleSheet.create({
+  water: {
+    position: "absolute", left: 0, right: 0, bottom: 0,
+    borderBottomLeftRadius: 8, borderBottomRightRadius: 8,
+    overflow: "hidden",
+  },
+  waveStrip: {
+    position: "absolute",
+    top: -5,
+    width: PORTRAIT_W * 2.5,
+    height: 10,
+    borderRadius: 5,
+  },
+  waveLag: { top: -3 },
+  readyBadge: {
+    position: "absolute", bottom: 4, left: "10%", right: "10%",
+    borderRadius: 5, paddingVertical: 2, alignItems: "center",
+  },
+  readyTxt: { fontSize: 9, fontWeight: "900", color: "#FFF", letterSpacing: 1 },
+});
 
 // ─── Neon border ──────────────────────────────────────────────────────────────
 
@@ -54,10 +147,6 @@ function NeonBorder({ color }: { color: string }) {
       <Animated.View style={[styles.neonSide, styles.neonRight,  { backgroundColor: color, opacity: rightOp,  height: "100%", width: 6 }]} />
       <Animated.View style={[styles.neonSide, styles.neonBottom, { backgroundColor: color, opacity: bottomOp, width: "100%", height: 6 }]} />
       <Animated.View style={[styles.neonSide, styles.neonLeft,   { backgroundColor: color, opacity: leftOp,   height: "100%", width: 6 }]} />
-      <Animated.View style={[styles.neonSide, styles.neonTop,    { backgroundColor: color, opacity: Animated.multiply(topOp,    0.4), width: "100%", height: 14 }]} />
-      <Animated.View style={[styles.neonSide, styles.neonRight,  { backgroundColor: color, opacity: Animated.multiply(rightOp,  0.4), height: "100%", width: 14 }]} />
-      <Animated.View style={[styles.neonSide, styles.neonBottom, { backgroundColor: color, opacity: Animated.multiply(bottomOp, 0.4), width: "100%", height: 14 }]} />
-      <Animated.View style={[styles.neonSide, styles.neonLeft,   { backgroundColor: color, opacity: Animated.multiply(leftOp,   0.4), height: "100%", width: 14 }]} />
     </>
   );
 }
@@ -145,31 +234,6 @@ function TrafficLight({ remaining }: { remaining: number }) {
   );
 }
 
-// ─── Skill Ready overlay ───────────────────────────────────────────────────────
-
-function SkillReadyOverlay() {
-  const blink = useRef(new Animated.Value(0.5)).current;
-  useEffect(() => {
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(blink, { toValue: 0.65, duration: 300, useNativeDriver: true }),
-      Animated.timing(blink, { toValue: 0.15, duration: 300, useNativeDriver: true }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, []);
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[StyleSheet.absoluteFillObject, {
-        backgroundColor: "#FFFFFF",
-        opacity: blink,
-        borderRadius: 8,
-        zIndex: 20,
-      }]}
-    />
-  );
-}
-
 // ─── Skill Info Modal ─────────────────────────────────────────────────────────
 
 function SkillInfoModal({
@@ -185,14 +249,10 @@ function SkillInfoModal({
   const skills = ALLY_SKILLS[allyId] ?? [];
 
   const typeLabel: Record<string, string> = {
-    active: "액티브",
-    passive: "패시브",
-    leader: "리더",
+    active: "액티브", passive: "패시브", leader: "리더",
   };
   const typeBg: Record<string, string> = {
-    active: "#6C3AED",
-    passive: "#0369A1",
-    leader: "#B45309",
+    active: "#6C3AED", passive: "#0369A1", leader: "#B45309",
   };
 
   const handleUse = (skill: SkillDef) => {
@@ -229,9 +289,7 @@ function SkillInfoModal({
                   onPress={() => skillReady && handleUse(skill)}
                   activeOpacity={skillReady ? 0.75 : 1}
                 >
-                  <Text style={[smStyles.useTxt, !skillReady && smStyles.useTxtDisabled]}>
-                    발동
-                  </Text>
+                  <Text style={[smStyles.useTxt, !skillReady && smStyles.useTxtDisabled]}>발동</Text>
                 </TouchableOpacity>
               ) : (
                 <View style={smStyles.passiveMark}>
@@ -277,13 +335,13 @@ const smStyles = StyleSheet.create({
 // ─── Portrait card ────────────────────────────────────────────────────────────
 
 function Portrait({
-  ally, hp, isCurrentTurn, isAttacking, skillReady, strokesRemaining, allyIdx,
+  ally, hp, isCurrentTurn, isAttacking, skillGauge, strokesRemaining, allyIdx,
 }: {
   ally: typeof ALLY_DEFS[0];
   hp: number;
   isCurrentTurn: boolean;
   isAttacking: boolean;
-  skillReady: boolean;
+  skillGauge: number;
   strokesRemaining: number;
   allyIdx: number;
 }) {
@@ -301,8 +359,7 @@ function Portrait({
   useEffect(() => {
     Animated.spring(scaleAnim, {
       toValue: isCurrentTurn ? 1.12 : 1,
-      speed: 18, bounciness: 5,
-      useNativeDriver: true,
+      speed: 18, bounciness: 5, useNativeDriver: true,
     }).start();
   }, [isCurrentTurn]);
 
@@ -317,6 +374,7 @@ function Portrait({
 
   const isDead  = hp <= 0;
   const hpColor = hpPct > 0.5 ? "#22C55E" : hpPct > 0.25 ? "#F59E0B" : "#EF4444";
+  const skillReady = skillGauge >= 100;
 
   return (
     <View style={styles.portraitGroup}>
@@ -329,10 +387,6 @@ function Portrait({
             {
               borderColor: isCurrentTurn ? ally.borderColor : `${ally.borderColor}66`,
               borderWidth: isCurrentTurn ? 3.5 : 1.5,
-              backgroundColor: glowAnim.interpolate({
-                inputRange:  [0, 1],
-                outputRange: [ally.bgTop, ally.bgBot],
-              }),
               opacity: isDead ? 0.4 : 1,
               ...(isCurrentTurn ? {
                 shadowColor: ally.borderColor,
@@ -342,6 +396,13 @@ function Portrait({
               } : {}),
             },
           ]}>
+            {/* White base background */}
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: "#FFFFFF", borderRadius: 8 }]} />
+
+            {/* Water-fill skill gauge — fills from bottom */}
+            <WaterFill gauge={skillGauge} color={ally.borderColor} />
+
+            {/* Corner decorations */}
             <View style={[styles.cornerTL, { borderTopColor: ally.borderColor, borderLeftColor: ally.borderColor }]} />
             <View style={[styles.cornerTR, { borderTopColor: ally.borderColor, borderRightColor: ally.borderColor }]} />
             <View style={[styles.cornerBL, { borderBottomColor: ally.borderColor, borderLeftColor: ally.borderColor }]} />
@@ -349,17 +410,27 @@ function Portrait({
 
             {isCurrentTurn && <NeonBorder color={ally.borderColor} />}
 
+            {/* Character image */}
             <Image
               source={CHAR_IMAGES[ALLY_DEFS.indexOf(ally as any)]}
               style={styles.charImage}
               resizeMode="cover"
             />
 
+            {/* Ally label badge */}
             <View style={[styles.labelBadge, { backgroundColor: ally.borderColor + "CC" }]}>
               <Text style={styles.labelBadgeText}>{ally.label}</Text>
             </View>
 
-            {skillReady && <SkillReadyOverlay />}
+            {/* Attack flash overlay */}
+            <Animated.View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, {
+                backgroundColor: ally.borderColor,
+                opacity: glowAnim,
+                borderRadius: 8,
+              }]}
+            />
 
             {isDead && (
               <View style={styles.deadX}>
@@ -381,10 +452,7 @@ function Portrait({
         {isCurrentTurn && <Sparkles color={ally.borderColor} />}
       </Animated.View>
 
-      {/* Traffic light — show only on current turn ally */}
-      {isCurrentTurn && (
-        <TrafficLight remaining={strokesRemaining} />
-      )}
+      {isCurrentTurn && <TrafficLight remaining={strokesRemaining} />}
 
       <SkillInfoModal
         visible={showSkill}
@@ -424,12 +492,7 @@ export default function AllyStrip({ attackingElement }: {
   const strokesRemaining = STROKES_PER_TURN - strokesThisTurn;
 
   return (
-    <LinearGradient
-      colors={["#D8B0FF", "#C4A8FF", "#FFB0D8"]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={styles.strip}
-    >
+    <View style={styles.strip}>
       {ALLY_DEFS.map((def, i) => {
         const allyState = allies[i];
         return (
@@ -439,7 +502,7 @@ export default function AllyStrip({ attackingElement }: {
             hp={allyState?.hp ?? def.maxHp}
             isCurrentTurn={currentAllyIdx === i}
             isAttacking={attackingElement === def.element}
-            skillReady={allySkillGauges[i] >= 100}
+            skillGauge={allySkillGauges[i] ?? 0}
             strokesRemaining={strokesRemaining}
             allyIdx={i}
           />
@@ -450,7 +513,7 @@ export default function AllyStrip({ attackingElement }: {
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, { backgroundColor: "#FF2222", opacity: allyFlashOp }]}
       />
-    </LinearGradient>
+    </View>
   );
 }
 
@@ -461,9 +524,10 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     paddingVertical: 12,
     paddingHorizontal: 6,
+    backgroundColor: "#FFFFFF",
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: "#C090EE",
+    borderColor: "#E2E8F0",
   },
   portraitGroup: {
     flexDirection: "row",
@@ -505,12 +569,13 @@ const styles = StyleSheet.create({
   labelBadge: {
     position: "absolute", top: 4, right: 4,
     borderRadius: 5, paddingHorizontal: 4, paddingVertical: 1,
+    zIndex: 10,
   },
   labelBadgeText: { fontSize: 9, fontWeight: "900", color: "#FFFFFF", letterSpacing: 0.3 },
-  cornerTL: { position: "absolute", top: -1, left: -1,    width: CORNER_SIZE, height: CORNER_SIZE, borderTopWidth: 2.5, borderLeftWidth: 2.5 },
-  cornerTR: { position: "absolute", top: -1, right: -1,   width: CORNER_SIZE, height: CORNER_SIZE, borderTopWidth: 2.5, borderRightWidth: 2.5 },
-  cornerBL: { position: "absolute", bottom: -1, left: -1,  width: CORNER_SIZE, height: CORNER_SIZE, borderBottomWidth: 2.5, borderLeftWidth: 2.5 },
-  cornerBR: { position: "absolute", bottom: -1, right: -1, width: CORNER_SIZE, height: CORNER_SIZE, borderBottomWidth: 2.5, borderRightWidth: 2.5 },
+  cornerTL: { position: "absolute", top: -1, left: -1,    width: CORNER_SIZE, height: CORNER_SIZE, borderTopWidth: 2.5, borderLeftWidth: 2.5, zIndex: 5 },
+  cornerTR: { position: "absolute", top: -1, right: -1,   width: CORNER_SIZE, height: CORNER_SIZE, borderTopWidth: 2.5, borderRightWidth: 2.5, zIndex: 5 },
+  cornerBL: { position: "absolute", bottom: -1, left: -1,  width: CORNER_SIZE, height: CORNER_SIZE, borderBottomWidth: 2.5, borderLeftWidth: 2.5, zIndex: 5 },
+  cornerBR: { position: "absolute", bottom: -1, right: -1, width: CORNER_SIZE, height: CORNER_SIZE, borderBottomWidth: 2.5, borderRightWidth: 2.5, zIndex: 5 },
   deadX: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center", justifyContent: "center",
@@ -539,8 +604,6 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
   },
-
-  // Traffic light
   trafficLight: {
     flexDirection: "column",
     gap: 4,

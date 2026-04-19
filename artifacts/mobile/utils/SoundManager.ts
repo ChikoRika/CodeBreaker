@@ -21,6 +21,19 @@ function ac(): AudioContext | null {
   } catch { return null; }
 }
 
+// Mobile browsers (iOS Safari) require a user gesture to unlock AudioContext.
+// We attach a one-time touchstart/click listener that resumes the context.
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  const unlock = () => {
+    const c = ac();
+    if (c && c.state === "suspended") c.resume().catch(() => {});
+    document.removeEventListener("touchstart", unlock, true);
+    document.removeEventListener("mousedown",  unlock, true);
+  };
+  document.addEventListener("touchstart", unlock, { capture: true, once: true });
+  document.addEventListener("mousedown",  unlock, { capture: true, once: true });
+}
+
 function dest(): AudioNode | null {
   ac();
   return _masterGain ?? null;
