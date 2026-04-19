@@ -177,15 +177,6 @@ function Portrait({
           <Text style={styles.labelBadgeText}>{ally.label}</Text>
         </View>
 
-        {/* HP bar overlaid at bottom of portrait */}
-        <View style={styles.hpOverlayBg}>
-          <Animated.View style={[styles.hpOverlayFill, {
-            backgroundColor: hpColor,
-            width: hpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-          }]} />
-          <Text style={styles.hpOverlayText}>{isDead ? "전사" : hpNum}</Text>
-        </View>
-
         {isDead && (
           <View style={styles.deadX}>
             <Text style={styles.deadXText}>✕</Text>
@@ -193,15 +184,15 @@ function Portrait({
         )}
       </Animated.View>
 
-      {isCurrentTurn && <Sparkles color={ally.borderColor} />}
-
-      {/* Name + turn indicator */}
-      <View style={styles.nameRow}>
-        <Text style={[styles.allyName, { color: ally.textColor }]}>{ally.name}</Text>
-        {isCurrentTurn && (
-          <View style={[styles.turnDot, { backgroundColor: ally.borderColor }]} />
-        )}
+      {/* HP bar — below portrait */}
+      <View style={[styles.hpBarWrap, { backgroundColor: "#D0D4E8" }]}>
+        <Animated.View style={[styles.hpBarFill, {
+          backgroundColor: hpColor,
+          width: hpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+        }]} />
       </View>
+
+      {isCurrentTurn && <Sparkles color={ally.borderColor} />}
     </Animated.View>
   );
 }
@@ -306,37 +297,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "900",
   },
-  nameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  allyName: {
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  turnDot: {
-    width: 6, height: 6,
+  hpBarWrap: {
+    width: PORTRAIT_W,
+    height: 5,
     borderRadius: 3,
-  },
-  hpOverlayBg: {
-    position: "absolute",
-    bottom: 0, left: 0, right: 0,
-    height: 16,
-    backgroundColor: "rgba(0,0,0,0.38)",
     overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
+    marginTop: 4,
   },
-  hpOverlayFill: {
+  hpBarFill: {
     position: "absolute",
     left: 0, top: 0, bottom: 0,
-  },
-  hpOverlayText: {
-    fontSize: 8,
-    fontWeight: "900",
-    color: "#ffffff",
-    letterSpacing: 0.3,
-    zIndex: 1,
+    borderRadius: 3,
   },
 });

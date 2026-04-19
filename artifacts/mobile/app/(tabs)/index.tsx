@@ -14,8 +14,10 @@ import PuzzleGrid from "@/components/PuzzleGrid";
 import AllyStrip from "@/components/AllyStrip";
 import FeverEffect from "@/components/FeverEffect";
 import CombatEffectsOverlay from "@/components/CombatEffectsOverlay";
+import AttackProjectileOverlay from "@/components/AttackProjectileOverlay";
 import { GameProvider, useGame, Element } from "@/context/GameContext";
 import { useColors } from "@/hooks/useColors";
+import { playFeverStart, startBGM, stopBGM } from "@/utils/SoundManager";
 
 const { width: W, height: H } = Dimensions.get("window");
 
@@ -159,8 +161,7 @@ function GameUI() {
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
   const {
-    resetGame, allies, boss, isFever, attackEvents, bossSkillEffect,
-    comboCount, combatHits,
+    resetGame, allies, boss, isFever, bossSkillEffect, combatHits,
   } = useGame();
 
   // Camera shake driven by combatHits
@@ -178,10 +179,10 @@ function GameUI() {
     const iy = latest.strong ? 10 : 4;
 
     Animated.sequence([
-      Animated.timing(shakeX, { toValue:  ix, duration: 35, useNativeDriver: true }),
-      Animated.timing(shakeX, { toValue: -ix, duration: 35, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue:  ix,       duration: 35, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: -ix,       duration: 35, useNativeDriver: true }),
       Animated.timing(shakeX, { toValue:  ix * 0.5, duration: 25, useNativeDriver: true }),
-      Animated.timing(shakeX, { toValue: 0,   duration: 25, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: 0,         duration: 25, useNativeDriver: true }),
     ]).start();
 
     Animated.sequence([
@@ -191,25 +192,21 @@ function GameUI() {
     ]).start();
   }, [combatHits]);
 
+  // BGM: start on first mount, stop on unmount
+  useEffect(() => {
+    startBGM();
+    return () => stopBGM();
+  }, []);
+
+  // Fever start SFX
+  const prevFever = useRef(false);
+  useEffect(() => {
+    if (isFever && !prevFever.current) playFeverStart();
+    prevFever.current = isFever;
+  }, [isFever]);
+
   const [lastAttackElement, setLastAttackElement] = useState<Element | null>(null);
   const attackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const comboFlash = useRef(new Animated.Value(1)).current;
-  const comboLoopRef = useRef<Animated.CompositeAnimation | null>(null);
-
-  useEffect(() => {
-    if (comboCount > 1 && isFever) {
-      comboLoopRef.current?.stop();
-      comboLoopRef.current = Animated.loop(Animated.sequence([
-        Animated.timing(comboFlash, { toValue: 0.3, duration: 130, useNativeDriver: true }),
-        Animated.timing(comboFlash, { toValue: 1,   duration: 130, useNativeDriver: true }),
-      ]));
-      comboLoopRef.current.start();
-    } else {
-      comboLoopRef.current?.stop();
-      comboFlash.setValue(1);
-    }
-    return () => comboLoopRef.current?.stop();
-  }, [comboCount, isFever]);
 
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
   const bossDead  = boss.hp <= 0;
@@ -227,13 +224,6 @@ function GameUI() {
       paddingBottom: bottomPad,
       transform: [{ translateX: shakeX }, { translateY: shakeY }],
     }]}>
-      {/* Combo badge — centered at top, visible when combo > 1 */}
-      {comboCount > 1 && (
-        <Animated.View style={[styles.comboCenterBadge, { opacity: comboFlash }]}
-          pointerEvents="none">
-          <Text style={styles.comboCenterText}>COMBO ×{comboCount}</Text>
-        </Animated.View>
-      )}
 
       {/* Battle section */}
       <View style={styles.battleSection}>
@@ -250,6 +240,9 @@ function GameUI() {
       <View style={styles.puzzleSection}>
         <PuzzleGrid onAttack={handleAttack} />
       </View>
+
+      {/* Attack projectile beams */}
+      <AttackProjectileOverlay />
 
       {/* Crash Fever-style combat effects overlay */}
       <CombatEffectsOverlay />
@@ -310,27 +303,6 @@ const styles = StyleSheet.create({
   },
   puzzleSection: {
     flex: 5,
-  },
-
-  // Combo center badge
-  comboCenterBadge: {
-    position: "absolute",
-    top: 54,
-    alignSelf: "center",
-    zIndex: 500,
-    backgroundColor: "#7C3AED",
-    borderRadius: 14,
-    paddingHorizontal: 18,
-    paddingVertical: 5,
-    borderWidth: 2,
-    borderColor: "#DDD6FE",
-    alignItems: "center",
-  },
-  comboCenterText: {
-    color: "#fff",
-    fontWeight: "900",
-    fontSize: 14,
-    letterSpacing: 1,
   },
 
   // 천지개벽

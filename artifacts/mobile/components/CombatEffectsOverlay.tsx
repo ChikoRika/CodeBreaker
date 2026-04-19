@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, Dimensions, StyleSheet, Text, View } from "react-native";
 import { useGame, Element } from "@/context/GameContext";
+import { playAllyAttack, playBossAttack } from "@/utils/SoundManager";
 
 const { width: W, height: H } = Dimensions.get("window");
 
@@ -198,6 +199,12 @@ export default function CombatEffectsOverlay() {
 
     triggerHitStop(latest.strong ?? false);
     if (latest.strong) setTimeout(triggerInvert, 30);
+
+    if (latest.targetType === "boss") {
+      playAllyAttack(latest.element);
+    } else {
+      playBossAttack();
+    }
 
     setTimeout(() => {
       launchParticles(hitX, hitY, latest.element, pCount);

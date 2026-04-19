@@ -17,6 +17,7 @@ import {
   GRID_ROWS,
   FEVER_MAX,
 } from "@/context/GameContext";
+import { playLink } from "@/utils/SoundManager";
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
 
@@ -274,8 +275,8 @@ function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
   useEffect(() => {
     if (isFever) {
       const pulseLoop = Animated.loop(Animated.sequence([
-        Animated.timing(pulseOp, { toValue: 0.45, duration: 200, useNativeDriver: true }),
-        Animated.timing(pulseOp, { toValue: 1,    duration: 200, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 0.45, duration: 200, useNativeDriver: false }),
+        Animated.timing(pulseOp, { toValue: 1,    duration: 200, useNativeDriver: false }),
       ]));
       pulseLoop.start();
 
@@ -468,7 +469,7 @@ export default function PuzzleGrid({ onAttack }: {
             const ix = lastMovePos.current.x + dx * t;
             const iy = lastMovePos.current.y + dy * t;
             const cell = pageToCell(ix, iy);
-            if (cell) extendLinkRef.current(cell[0], cell[1]);
+            if (cell) { extendLinkRef.current(cell[0], cell[1]); playLink(); }
           }
           lastMovePos.current = { x: pageX, y: pageY };
           draggedRef.current = true;
