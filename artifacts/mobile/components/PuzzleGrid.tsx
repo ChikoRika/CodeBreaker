@@ -42,27 +42,25 @@ const BLOCK_PALETTE: Record<BlockColor, { base: string; shadow: string; textColo
 
 // ─── Sparkle ring on selected blocks ─────────────────────────────────────────
 
-function SparkleRing({ color }: { color: string }) {
-  const pulse = useRef(new Animated.Value(0)).current;
+function SparkleRing() {
+  const pulse = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 1, duration: 260, useNativeDriver: false }),
-      Animated.timing(pulse, { toValue: 0, duration: 260, useNativeDriver: false }),
+      Animated.timing(pulse, { toValue: 0.25, duration: 220, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 1,    duration: 220, useNativeDriver: true }),
     ]));
     loop.start();
     return () => loop.stop();
   }, []);
 
-  const borderColor = pulse.interpolate({
-    inputRange:  [0, 1],
-    outputRange: ["rgba(255,255,255,0.9)", color],
-  });
-
   return (
-    <Animated.View style={[styles.sparkleRing, {
-      borderRadius: BORDER_RADIUS + 4,
-      borderColor,
-    }]} pointerEvents="none" />
+    <Animated.View
+      style={[styles.sparkleRing, {
+        borderRadius: BORDER_RADIUS + 4,
+        opacity: pulse,
+      }]}
+      pointerEvents="none"
+    />
   );
 }
 
@@ -145,9 +143,7 @@ function BlockCell({ block, isSelected, isPath }: {
       </View>
 
       {/* Sparkle ring on selected/path blocks */}
-      {(isSelected || isPath) && (
-        <SparkleRing color={pal.base} />
-      )}
+      {(isSelected || isPath) && <SparkleRing />}
     </Animated.View>
   );
 }
