@@ -33,16 +33,19 @@ Expo React Native vertical mobile battle puzzle game (Korean UI).
 ### Architecture
 - **App entry**: `artifacts/mobile/app/(tabs)/index.tsx`
 - **Game logic**: `artifacts/mobile/context/GameContext.tsx`
-  - Single boss (500 HP, maxRage 100), hero party (100 HP)
-  - GRID_COLS=6, GRID_ROWS=5; BlockColor: red/blue/green/yellow/purple
-  - Elements: fire/water/heal/light/wind; green=heal, others=damage
-  - Fever system (FEVER_MAX gauge), bomb blocks, skill blocks
-  - Attack events dispatched per block-clear; combo multiplier
+  - `ALLY_DEFS`: fire (ATK 890/DEF 360/HP 18,000), water (ATK 400/DEF 600/HP 35,000), light (ATK 780/DEF 490/HP 28,000)
+  - Boss: HP 100,000, DEF 200, maxRage 1,000
+  - Turn system: 3 strokes/turn → advance to next ally (left→right cycle, skip dead)
+  - Rage formula: random(10~100) + (lostHP/maxHP)×random(10~100), once per attack stroke
+  - Rage milestones: every 100 rage → random ally 1,000 fixed damage; at 1,000 → 천지개벽 (10,000 AOE) + reset
+  - Damage: atk × coeff × (350/(350+def)); red=×2/block, blue=×1, purple=random(1~3), yellow=AOE all allies
+  - Green=heal all 1,500/block; skill blocks removed
+  - GRID_COLS=6, GRID_ROWS=5; STROKES_PER_TURN=3; FEVER_MAX=100
 - **Components**:
-  - `BattleArea.tsx` — top section: score/turn, boss HP, pixel boss, rage gauge
+  - `BattleArea.tsx` — score/turn/combo, boss HP bar, pixel boss, rage gauge
   - `PixelBoss.tsx` — 16×22 pixel-art demon with idle/hit/attack animations
-  - `AllyStrip.tsx` — 3 ally portraits (fire/water/light) with element-colored frames
-  - `PuzzleGrid.tsx` — PanResponder drag-to-link + tap bomb; hero HP bar; fever gauge
+  - `AllyStrip.tsx` — 3 ally portraits with individual HP bars + numbers; current-turn ally has neon animated border + scale + sparkles
+  - `PuzzleGrid.tsx` — PanResponder drag-to-link (interpolated diagonal fix) + tap bomb; turn/stroke indicator; fever gauge
   - `AttackEffect.tsx` — projectile animations from ally to boss on block clear
   - `FeverEffect.tsx` — full-screen fever overlay
 

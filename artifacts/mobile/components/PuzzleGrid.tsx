@@ -12,47 +12,69 @@ import {
   useGame,
   BlockColor,
   Block,
+  Element,
   GRID_COLS,
   GRID_ROWS,
   FEVER_MAX,
-  Element,
 } from "@/context/GameContext";
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
 
 const CONTAINER_PADDING = 8;
-const CELL_GAP = 5;
+const CELL_GAP          = 5;
 
-// Fit cells within available width AND height
 const CELL_W = Math.floor(
   (SCREEN_W - CONTAINER_PADDING * 2 - CELL_GAP * (GRID_COLS - 1)) / GRID_COLS
 );
 const CELL_H = Math.floor(
   (SCREEN_H * 0.44 - CONTAINER_PADDING * 2 - CELL_GAP * (GRID_ROWS - 1)) / GRID_ROWS
 );
-const CELL_SIZE = Math.min(CELL_W, CELL_H);
+const CELL_SIZE     = Math.min(CELL_W, CELL_H);
 const BORDER_RADIUS = Math.round(CELL_SIZE * 0.22);
 
-// Block palette — exactly matching reference image
 const BLOCK_PALETTE: Record<BlockColor, { base: string; shadow: string; textColor: string }> = {
-  red:    { base: "#FF4B7E", shadow: "#C81F5C", textColor: "#fff" },  // hot pink
-  blue:   { base: "#2BC5E8", shadow: "#0090B8", textColor: "#fff" },  // vivid cyan
-  green:  { base: "#3DCCA8", shadow: "#1A9E7C", textColor: "#fff" },  // mint teal (heal)
-  yellow: { base: "#FFD03A", shadow: "#D4A400", textColor: "#fff" },  // golden yellow
-  purple: { base: "#8B69E6", shadow: "#5C38B8", textColor: "#fff" },  // soft purple
+  red:    { base: "#FF4B7E", shadow: "#C81F5C", textColor: "#fff" },
+  blue:   { base: "#2BC5E8", shadow: "#0090B8", textColor: "#fff" },
+  green:  { base: "#3DCCA8", shadow: "#1A9E7C", textColor: "#fff" },
+  yellow: { base: "#FFD03A", shadow: "#D4A400", textColor: "#fff" },
+  purple: { base: "#8B69E6", shadow: "#5C38B8", textColor: "#fff" },
 };
+
+// ─── Sparkle ring on selected blocks ─────────────────────────────────────────
+
+function SparkleRing({ color }: { color: string }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 260, useNativeDriver: false }),
+      Animated.timing(pulse, { toValue: 0, duration: 260, useNativeDriver: false }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, []);
+
+  const borderColor = pulse.interpolate({
+    inputRange:  [0, 1],
+    outputRange: ["rgba(255,255,255,0.9)", color],
+  });
+
+  return (
+    <Animated.View style={[styles.sparkleRing, {
+      borderRadius: BORDER_RADIUS + 4,
+      borderColor,
+    }]} pointerEvents="none" />
+  );
+}
 
 // ─── Single block view ────────────────────────────────────────────────────────
 
-function BlockCell({
-  block, isSelected, isPath,
-}: {
+function BlockCell({ block, isSelected, isPath }: {
   block: Block; isSelected: boolean; isPath: boolean;
 }) {
-  const pal = BLOCK_PALETTE[block.color];
-  const dropAnim   = useRef(new Animated.Value(-CELL_SIZE)).current;
-  const scaleAnim  = useRef(new Animated.Value(1)).current;
-  const pulseAnim  = useRef(new Animated.Value(1)).current;
+  const pal       = BLOCK_PALETTE[block.color];
+  const dropAnim  = useRef(new Animated.Value(-CELL_SIZE)).current;
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const bombPulse = useRef(new Animated.Value(1)).current;
   const mountedRef = useRef(false);
 
   useEffect(() => {
@@ -62,26 +84,29 @@ function BlockCell({
     }
   }, []);
 
+  // Selected = scale up + sparkle
   useEffect(() => {
     Animated.spring(scaleAnim, {
-      toValue: isSelected ? 1.08 : isPath ? 1.04 : 1,
-      speed: 32, bounciness: 3, useNativeDriver: true,
+      toValue: isSelected ? 1.14 : isPath ? 1.08 : 1,
+      speed: 36, bounciness: 2,
+      useNativeDriver: true,
     }).start();
   }, [isSelected, isPath]);
 
+  // Bomb pulse
   useEffect(() => {
     if (block.isBomb) {
       const loop = Animated.loop(Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.1,  duration: 380, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 0.92, duration: 380, useNativeDriver: true }),
+        Animated.timing(bombPulse, { toValue: 1.1,  duration: 360, useNativeDriver: true }),
+        Animated.timing(bombPulse, { toValue: 0.92, duration: 360, useNativeDriver: true }),
       ]));
       loop.start();
       return () => loop.stop();
     }
-    pulseAnim.setValue(1);
+    bombPulse.setValue(1);
   }, [block.isBomb]);
 
-  const finalScale = block.isBomb ? pulseAnim : scaleAnim;
+  const finalScale = block.isBomb ? bombPulse : scaleAnim;
 
   return (
     <Animated.View
@@ -101,12 +126,8 @@ function BlockCell({
       <View style={[styles.cellFace, {
         backgroundColor: pal.base,
         borderRadius: BORDER_RADIUS,
-        borderColor: isSelected
-          ? "rgba(255,255,255,0.9)"
-          : block.isBomb ? "#FFD700"
-          : block.isSkill ? "#FFB300"
-          : "transparent",
-        borderWidth: (isSelected || block.isBomb || block.isSkill) ? 2.5 : 0,
+        borderColor: block.isBomb ? "#FFD700" : "transparent",
+        borderWidth: block.isBomb ? 2.5 : 0,
       }]}>
         {/* Highlight */}
         <View style={[styles.cellHighlight, {
@@ -116,11 +137,6 @@ function BlockCell({
 
         {block.isBomb ? (
           <Text style={styles.bombEmoji}>💣</Text>
-        ) : block.isSkill ? (
-          <View style={styles.skillContent}>
-            <Text style={styles.skillEmoji}>🧙</Text>
-            <Text style={styles.skillStar}>★</Text>
-          </View>
         ) : (
           <Text style={[styles.levelNum, { color: pal.textColor }]}>
             {block.level}
@@ -128,9 +144,9 @@ function BlockCell({
         )}
       </View>
 
-      {/* Selection ring */}
+      {/* Sparkle ring on selected/path blocks */}
       {(isSelected || isPath) && (
-        <View style={[styles.selRing, { borderRadius: BORDER_RADIUS + 3 }]} />
+        <SparkleRing color={pal.base} />
       )}
     </Animated.View>
   );
@@ -154,10 +170,10 @@ function LinkLine({ path }: { path: [number, number][] }) {
         return (
           <View key={i} style={{
             position: "absolute",
-            left: x1, top: y1 - 3.5,
-            width: len, height: 7,
-            backgroundColor: "rgba(255,255,255,0.9)",
-            borderRadius: 3.5,
+            left: x1, top: y1 - 4,
+            width: len, height: 8,
+            backgroundColor: "rgba(255,255,255,0.92)",
+            borderRadius: 4,
             transform: [{ rotate: `${angle}deg` }],
             transformOrigin: "0 50%",
           }} />
@@ -167,40 +183,13 @@ function LinkLine({ path }: { path: [number, number][] }) {
   );
 }
 
-// ─── Hero HP bar (between ally strip and grid) ────────────────────────────────
-
-function HeroHpBar() {
-  const { hero } = useGame();
-  const pct  = Math.max(0, Math.min(1, hero.hp / hero.maxHp));
-  const anim = useRef(new Animated.Value(pct)).current;
-
-  useEffect(() => {
-    Animated.timing(anim, { toValue: pct, duration: 400, useNativeDriver: false }).start();
-  }, [pct]);
-
-  const hpColor = pct > 0.5 ? "#22C55E" : pct > 0.25 ? "#F59E0B" : "#EF4444";
-
-  return (
-    <View style={styles.heroHpRow}>
-      <Text style={styles.heroHpLabel}>❤️ HP</Text>
-      <View style={styles.heroHpBg}>
-        <Animated.View style={[styles.heroHpFill, {
-          backgroundColor: hpColor,
-          width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-        }]} />
-      </View>
-      <Text style={styles.heroHpNum}>{hero.hp} / {hero.maxHp}</Text>
-    </View>
-  );
-}
-
 // ─── Fever gauge ──────────────────────────────────────────────────────────────
 
 function FeverGauge({ gauge, isFever, turnsLeft }: {
   gauge: number; isFever: boolean; turnsLeft: number;
 }) {
-  const pct  = gauge / FEVER_MAX;
-  const anim = useRef(new Animated.Value(pct)).current;
+  const pct    = gauge / FEVER_MAX;
+  const anim   = useRef(new Animated.Value(pct)).current;
   const pulseOp = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -241,7 +230,30 @@ function FeverGauge({ gauge, isFever, turnsLeft }: {
   );
 }
 
-// ─── Main PuzzleGrid ─────────────────────────────────────────────────────────
+// ─── Turn indicator (stroke counter) ─────────────────────────────────────────
+
+function TurnIndicator() {
+  const { strokesThisTurn, currentAllyIdx } = useGame();
+  const dots = Array.from({ length: 3 }, (_, i) => i < strokesThisTurn);
+  const def  = [
+    { color: "#F97316", label: "불꽃" },
+    { color: "#3B82F6", label: "물결" },
+    { color: "#EAB308", label: "빛살" },
+  ][currentAllyIdx];
+
+  return (
+    <View style={styles.turnRow}>
+      <Text style={[styles.turnLabel, { color: def.color }]}>{def.label} 턴</Text>
+      <View style={styles.dotsRow}>
+        {dots.map((filled, i) => (
+          <View key={i} style={[styles.dot, { backgroundColor: filled ? def.color : "#DDE0EE" }]} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+// ─── Main PuzzleGrid ──────────────────────────────────────────────────────────
 
 export default function PuzzleGrid({ onAttack }: {
   onAttack?: (element: Element) => void;
@@ -251,13 +263,12 @@ export default function PuzzleGrid({ onAttack }: {
     startLink, extendLink, endLink, handleBombTap, attackEvents,
   } = useGame();
 
-  // Keep all callbacks in refs
-  const startLinkRef   = useRef(startLink);
-  const extendLinkRef  = useRef(extendLink);
-  const endLinkRef     = useRef(endLink);
-  const handleBombRef  = useRef(handleBombTap);
-  const gridRef        = useRef(grid);
-  const onAttackRef    = useRef(onAttack);
+  const startLinkRef  = useRef(startLink);
+  const extendLinkRef = useRef(extendLink);
+  const endLinkRef    = useRef(endLink);
+  const handleBombRef = useRef(handleBombTap);
+  const gridRef       = useRef(grid);
+  const onAttackRef   = useRef(onAttack);
 
   useEffect(() => { startLinkRef.current  = startLink;    }, [startLink]);
   useEffect(() => { extendLinkRef.current = extendLink;   }, [extendLink]);
@@ -266,7 +277,7 @@ export default function PuzzleGrid({ onAttack }: {
   useEffect(() => { gridRef.current       = grid;         }, [grid]);
   useEffect(() => { onAttackRef.current   = onAttack;     }, [onAttack]);
 
-  // Notify parent of latest attack event
+  // Notify parent of attack events
   const lastEventIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (attackEvents.length > 0) {
@@ -278,7 +289,6 @@ export default function PuzzleGrid({ onAttack }: {
     }
   }, [attackEvents]);
 
-  // Grid absolute position for coordinate conversion
   const gridViewRef = useRef<View>(null);
   const gridPosRef  = useRef({ x: 0, y: 0 });
   const measureGrid = useCallback(() => {
@@ -288,6 +298,7 @@ export default function PuzzleGrid({ onAttack }: {
   }, []);
 
   const touchStartRef = useRef({ pageX: 0, pageY: 0, row: -1, col: -1 });
+  const lastMovePos   = useRef({ x: 0, y: 0 });
   const draggedRef    = useRef(false);
 
   const pageToCell = useCallback((pageX: number, pageY: number): [number, number] | null => {
@@ -310,6 +321,7 @@ export default function PuzzleGrid({ onAttack }: {
       onPanResponderGrant: (evt) => {
         const { pageX, pageY } = evt.nativeEvent;
         draggedRef.current = false;
+        lastMovePos.current = { x: pageX, y: pageY };
         const cell = pageToCell(pageX, pageY);
         touchStartRef.current = {
           pageX, pageY,
@@ -321,11 +333,30 @@ export default function PuzzleGrid({ onAttack }: {
           if (b && !b.isBomb) startLinkRef.current(cell[0], cell[1]);
         }
       },
+
       onPanResponderMove: (evt, gs) => {
+        const { pageX, pageY } = evt.nativeEvent;
+        const dx = pageX - lastMovePos.current.x;
+        const dy = pageY - lastMovePos.current.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist > 4) {
+          // Interpolate between last position and new position to catch diagonal hops
+          const steps = Math.max(1, Math.ceil(dist / (CELL_SIZE * 0.35)));
+          for (let i = 1; i <= steps; i++) {
+            const t  = i / steps;
+            const ix = lastMovePos.current.x + dx * t;
+            const iy = lastMovePos.current.y + dy * t;
+            const cell = pageToCell(ix, iy);
+            if (cell) extendLinkRef.current(cell[0], cell[1]);
+          }
+          lastMovePos.current = { x: pageX, y: pageY };
+          draggedRef.current = true;
+        }
+
         if (Math.abs(gs.dx) > 7 || Math.abs(gs.dy) > 7) draggedRef.current = true;
-        const cell = pageToCell(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
-        if (cell) extendLinkRef.current(cell[0], cell[1]);
       },
+
       onPanResponderRelease: (_evt, gs) => {
         const { row, col } = touchStartRef.current;
         const isTap = !draggedRef.current || (Math.abs(gs.dx) < 10 && Math.abs(gs.dy) < 10);
@@ -354,29 +385,32 @@ export default function PuzzleGrid({ onAttack }: {
 
   return (
     <View style={styles.wrapper}>
-      {/* Hero HP bar (replaces status text) */}
-      <HeroHpBar />
+      {/* Turn indicator */}
+      <TurnIndicator />
 
-      {/* Grid with embedded grid-line background */}
+      {/* Grid */}
       <View style={styles.gridCard} {...panResponder.panHandlers}>
         <View
           ref={gridViewRef}
           style={styles.gridInner}
           onLayout={measureGrid}
         >
-          {/* Grid line background (shows through gaps between cells) */}
           {grid.map((row, ri) => (
             <View key={ri} style={styles.gridRow}>
               {row.map((cell, ci) => {
                 if (!cell) return (
-                  <View key={ci} style={{ width: CELL_SIZE, height: CELL_SIZE, borderRadius: BORDER_RADIUS, backgroundColor: "rgba(0,0,0,0.06)" }} />
+                  <View key={ci} style={{
+                    width: CELL_SIZE, height: CELL_SIZE,
+                    borderRadius: BORDER_RADIUS,
+                    backgroundColor: "rgba(0,0,0,0.06)",
+                  }} />
                 );
                 return (
                   <BlockCell
                     key={`${ri}-${ci}`}
                     block={cell}
                     isSelected={isLast(ri, ci)}
-                    isPath={isInPath(ri, ci)}
+                    isPath={isInPath(ri, ci) && !isLast(ri, ci)}
                   />
                 );
               })}
@@ -385,10 +419,9 @@ export default function PuzzleGrid({ onAttack }: {
           <LinkLine path={linkPath} />
         </View>
 
-        {/* Active chain count badge */}
         {chainCount >= 3 && (
           <View style={styles.mergeBadge}>
-            <Text style={styles.mergeText}>{chainCount}개 MERGE!</Text>
+            <Text style={styles.mergeText}>{chainCount}개 연결!</Text>
           </View>
         )}
       </View>
@@ -406,39 +439,30 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === "web" ? 34 : 0,
   },
 
-  // Hero HP row
-  heroHpRow: {
+  // Turn indicator
+  turnRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    justifyContent: "space-between",
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderTopWidth: 1,
     borderTopColor: "#E8ECF5",
+    backgroundColor: "#FAFBFF",
   },
-  heroHpLabel: {
-    fontSize: 11,
+  turnLabel: {
+    fontSize: 12,
     fontWeight: "800",
-    color: "#EF4444",
-    width: 42,
+    letterSpacing: 0.5,
   },
-  heroHpBg: {
-    flex: 1,
-    height: 12,
-    backgroundColor: "#FEE2E2",
-    borderRadius: 6,
-    overflow: "hidden",
+  dotsRow: {
+    flexDirection: "row",
+    gap: 6,
+    alignItems: "center",
   },
-  heroHpFill: {
-    height: "100%",
-    borderRadius: 6,
-  },
-  heroHpNum: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#888899",
-    width: 56,
-    textAlign: "right",
+  dot: {
+    width: 10, height: 10,
+    borderRadius: 5,
   },
 
   // Grid
@@ -454,7 +478,7 @@ const styles = StyleSheet.create({
     } as any : {}),
   },
   gridInner: {
-    backgroundColor: "#D4D9EC",  // this shows as grid lines between cells
+    backgroundColor: "#D4D9EC",
     borderRadius: 18,
     padding: CONTAINER_PADDING,
     borderWidth: 2,
@@ -472,10 +496,7 @@ const styles = StyleSheet.create({
   },
   cellShadow: {
     position: "absolute",
-    bottom: -2,
-    left: 2,
-    right: -2,
-    top: 2,
+    bottom: -2, left: 2, right: -2, top: 2,
   },
   cellFace: {
     width: CELL_SIZE,
@@ -493,30 +514,14 @@ const styles = StyleSheet.create({
   levelNum: {
     fontWeight: "900",
     fontSize: Math.round(CELL_SIZE * 0.38),
-    textShadowColor: "rgba(0,0,0,0.2)",
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
   },
   bombEmoji: {
     fontSize: Math.round(CELL_SIZE * 0.4),
   },
-  skillContent: {
-    alignItems: "center",
-  },
-  skillEmoji: {
-    fontSize: Math.round(CELL_SIZE * 0.34),
-  },
-  skillStar: {
-    fontSize: 8,
-    color: "#FFD700",
-    fontWeight: "900",
-    marginTop: -1,
-  },
-  selRing: {
+  sparkleRing: {
     position: "absolute",
-    top: -3, bottom: -3, left: -3, right: -3,
+    top: -4, bottom: -4, left: -4, right: -4,
     borderWidth: 2.5,
-    borderColor: "rgba(255,255,255,0.8)",
   },
   mergeBadge: {
     position: "absolute",

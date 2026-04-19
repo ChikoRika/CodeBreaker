@@ -1,6 +1,7 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
+  Dimensions,
   Platform,
   StyleSheet,
   Text,
@@ -16,6 +17,97 @@ import AttackEffect from "@/components/AttackEffect";
 import { GameProvider, useGame, Element } from "@/context/GameContext";
 import { useColors } from "@/hooks/useColors";
 
+const { width: W, height: H } = Dimensions.get("window");
+
+// ─── 천지개벽 (boss ultimate) overlay ────────────────────────────────────────
+
+function TenjikaibakuOverlay({ visible }: { visible: boolean }) {
+  const flashOp   = useRef(new Animated.Value(0)).current;
+  const textScale = useRef(new Animated.Value(0.4)).current;
+  const textOp    = useRef(new Animated.Value(0)).current;
+  const shakeX    = useRef(new Animated.Value(0)).current;
+  const prevVisible  = useRef(false);
+  const [rendered, setRendered] = useState(false);
+
+  useEffect(() => {
+    if (visible && !prevVisible.current) {
+      prevVisible.current = true;
+      setRendered(true);
+
+      // Screen shake
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(shakeX, { toValue: 14,  duration: 50,  useNativeDriver: true }),
+          Animated.timing(shakeX, { toValue: -14, duration: 50,  useNativeDriver: true }),
+          Animated.timing(shakeX, { toValue: 9,   duration: 40,  useNativeDriver: true }),
+          Animated.timing(shakeX, { toValue: -9,  duration: 40,  useNativeDriver: true }),
+        ]),
+        { iterations: 5 }
+      ).start(() => shakeX.setValue(0));
+
+      // Flash in/out
+      Animated.sequence([
+        Animated.timing(flashOp, { toValue: 0.85, duration: 100, useNativeDriver: true }),
+        Animated.timing(flashOp, { toValue: 0.3,  duration: 180, useNativeDriver: true }),
+        Animated.timing(flashOp, { toValue: 0.7,  duration: 80,  useNativeDriver: true }),
+        Animated.timing(flashOp, { toValue: 0.25, duration: 280, useNativeDriver: true }),
+        Animated.delay(1300),
+        Animated.timing(flashOp, { toValue: 0,    duration: 600, useNativeDriver: true }),
+      ]).start(() => setRendered(false));
+
+      // Text pop
+      Animated.sequence([
+        Animated.delay(150),
+        Animated.parallel([
+          Animated.spring(textScale, { toValue: 1.1, speed: 22, bounciness: 5, useNativeDriver: true }),
+          Animated.timing(textOp,    { toValue: 1, duration: 200, useNativeDriver: true }),
+        ]),
+        Animated.delay(1300),
+        Animated.timing(textOp, { toValue: 0, duration: 500, useNativeDriver: true }),
+      ]).start();
+
+    } else if (!visible && prevVisible.current) {
+      prevVisible.current = false;
+      flashOp.setValue(0);
+      textOp.setValue(0);
+      textScale.setValue(0.4);
+      shakeX.setValue(0);
+      setRendered(false);
+    }
+  }, [visible]);
+
+  if (!rendered) return null;
+
+  return (
+    <Animated.View
+      style={[StyleSheet.absoluteFill, styles.tenjiWrap, {
+        transform: [{ translateX: shakeX }],
+      }]}
+      pointerEvents="none"
+    >
+      {/* Red flash backdrop */}
+      <Animated.View style={[StyleSheet.absoluteFill, {
+        backgroundColor: "#DC2626",
+        opacity: flashOp,
+      }]} />
+
+      {/* Skill name text */}
+      <Animated.View style={[styles.tenjiTextWrap, {
+        transform: [{ scale: textScale }],
+        opacity: textOp,
+      }]}>
+        <Text style={styles.tenjiLabel}>보스 스킬</Text>
+        <Text style={styles.tenjiName}>천지개벽</Text>
+        <Text style={styles.tenjiSub}>전체 10,000 고정 데미지!</Text>
+      </Animated.View>
+
+      {/* Lightning decoration */}
+      <Animated.Text style={[styles.tenjiLightning, styles.tenjiLightningL, { opacity: flashOp }]}>⚡</Animated.Text>
+      <Animated.Text style={[styles.tenjiLightning, styles.tenjiLightningR, { opacity: flashOp }]}>⚡</Animated.Text>
+    </Animated.View>
+  );
+}
+
 // ─── Damage floats ────────────────────────────────────────────────────────────
 
 function FloatItem({ float }: {
@@ -23,9 +115,10 @@ function FloatItem({ float }: {
 }) {
   const rise  = useRef(new Animated.Value(0)).current;
   const alpha = useRef(new Animated.Value(1)).current;
-  React.useEffect(() => {
+
+  useEffect(() => {
     Animated.parallel([
-      Animated.timing(rise,  { toValue: -70, duration: 1100, useNativeDriver: true }),
+      Animated.timing(rise,  { toValue: -80, duration: 1100, useNativeDriver: true }),
       Animated.sequence([
         Animated.delay(500),
         Animated.timing(alpha, { toValue: 0, duration: 600, useNativeDriver: true }),
@@ -33,11 +126,9 @@ function FloatItem({ float }: {
     ]).start();
   }, []);
 
-  const color =
-    float.type === "blast" ? "#F59E0B"
-    : float.type === "heal"  ? "#22C55E"
-    : float.type === "skill" ? "#FFB300"
-    : "#EF4444";
+  const color  = float.type === "blast"  ? "#F59E0B"
+               : float.type === "heal"   ? "#22C55E"
+               : "#EF4444";
   const prefix = float.type === "heal" ? "+" : "-";
   const suffix = float.type === "blast" ? " 💥" : "";
 
@@ -47,7 +138,7 @@ function FloatItem({ float }: {
       pointerEvents="none"
     >
       <Text style={[styles.floatText, { color }]}>
-        {prefix}{float.value}{suffix}
+        {prefix}{float.value.toLocaleString()}{suffix}
       </Text>
     </Animated.View>
   );
@@ -67,13 +158,16 @@ function DamageFloats() {
 function GameUI() {
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
-  const { resetGame, hero, boss, isFever, attackEvents } = useGame();
+  const {
+    resetGame, allies, boss, isFever, attackEvents, bossSkillEffect,
+  } = useGame();
+
   const [lastAttackElement, setLastAttackElement] = useState<Element | null>(null);
   const attackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
   const bossDead  = boss.hp <= 0;
-  const heroDead  = hero.hp <= 0;
+  const allDead   = allies.every((a) => a.hp <= 0);
 
   const handleAttack = (element: Element) => {
     setLastAttackElement(element);
@@ -94,25 +188,28 @@ function GameUI() {
       {/* Divider */}
       <View style={[styles.divider, { backgroundColor: isFever ? "#FF8800" : colors.border }]} />
 
-      {/* Puzzle grid */}
+      {/* Puzzle grid (no hero HP bar inside) */}
       <View style={styles.puzzleSection}>
         <PuzzleGrid onAttack={handleAttack} />
       </View>
 
-      {/* Attack projectile effects */}
+      {/* Projectile attack effects */}
       <AttackEffect events={attackEvents} />
 
       {/* Fever full-screen effect */}
       <FeverEffect />
 
+      {/* 천지개벽 boss skill overlay */}
+      <TenjikaibakuOverlay visible={bossSkillEffect === "tenjikaibaku"} />
+
       {/* Game over / victory overlay */}
-      {(bossDead || heroDead) && (
+      {(bossDead || allDead) && (
         <View style={styles.endOverlay}>
           <Text style={[styles.endTitle, { color: bossDead ? "#F59E0B" : "#EF4444" }]}>
             {bossDead ? "VICTORY!" : "GAME OVER"}
           </Text>
           <Text style={styles.endSub}>
-            {bossDead ? "보스를 물리쳤습니다!" : "쓰러지고 말았습니다..."}
+            {bossDead ? "보스를 물리쳤습니다!" : "아군이 전멸했습니다..."}
           </Text>
           <TouchableOpacity
             style={[styles.retryBtn, { backgroundColor: colors.primary }]}
@@ -156,12 +253,57 @@ const styles = StyleSheet.create({
   puzzleSection: {
     flex: 5,
   },
+
+  // 천지개벽
+  tenjiWrap: {
+    zIndex: 999,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tenjiTextWrap: {
+    alignItems: "center",
+    gap: 6,
+  },
+  tenjiLabel: {
+    color: "rgba(255,220,220,0.9)",
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 3,
+  },
+  tenjiName: {
+    color: "#FFFFFF",
+    fontSize: 52,
+    fontWeight: "900",
+    letterSpacing: 6,
+    textShadow: "0 0 20px rgba(255,100,100,1)",
+  },
+  tenjiSub: {
+    color: "rgba(255,220,220,0.95)",
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 1,
+  },
+  tenjiLightning: {
+    position: "absolute",
+    fontSize: 80,
+  },
+  tenjiLightningL: {
+    left: W * 0.05,
+    top:  H * 0.28,
+  },
+  tenjiLightningR: {
+    right: W * 0.05,
+    top:   H * 0.28,
+  },
+
+  // End overlay
   endOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(255,255,255,0.94)",
     alignItems: "center",
     justifyContent: "center",
     gap: 14,
+    zIndex: 1000,
   },
   endTitle: {
     fontSize: 44,
@@ -184,13 +326,16 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontSize: 18,
   },
+
+  // Damage floats
   floatWrap: {
     position: "absolute",
-    left: "38%",
-    top: "28%",
+    left: "35%",
+    top: "30%",
+    zIndex: 900,
   },
   floatText: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: "900",
   },
 });
