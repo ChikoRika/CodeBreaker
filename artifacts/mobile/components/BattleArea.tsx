@@ -1,83 +1,100 @@
 import React, { useEffect, useRef } from "react";
 import {
   Animated,
+  Dimensions,
   Platform,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useColors } from "@/hooks/useColors";
+import PixelBoss from "@/components/PixelBoss";
 import { useGame } from "@/context/GameContext";
 
-function HpBar({ current, max, color, label }: {
-  current: number; max: number; color: string; label: string;
+const { width: W } = Dimensions.get("window");
+
+function AnimatedHpBar({
+  current,
+  max,
+  color,
+  bgColor = "#E0E0E0",
+  height = 12,
+  showText = true,
+}: {
+  current: number;
+  max: number;
+  color: string;
+  bgColor?: string;
+  height?: number;
+  showText?: boolean;
 }) {
   const pct = Math.max(0, Math.min(1, current / max));
   const anim = useRef(new Animated.Value(pct)).current;
   useEffect(() => {
     Animated.timing(anim, { toValue: pct, duration: 400, useNativeDriver: false }).start();
   }, [pct]);
+
   return (
-    <View style={styles.hpRow}>
-      <Text style={styles.hpLabel}>{label}</Text>
-      <View style={styles.hpBg}>
-        <Animated.View style={[styles.hpFill, {
-          backgroundColor: color,
-          width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-        }]} />
-      </View>
-      <Text style={styles.hpNum}>{current}/{max}</Text>
+    <View style={[styles.hpBarWrap, { height, backgroundColor: bgColor, borderRadius: height / 2 }]}>
+      <Animated.View style={[styles.hpBarFill, {
+        backgroundColor: color,
+        borderRadius: height / 2,
+        width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+      }]} />
+      {showText && (
+        <Text style={styles.hpBarText}>{current} / {max}</Text>
+      )}
     </View>
   );
 }
 
-function EnemyCard({ enemy }: { enemy: ReturnType<typeof useGame>["enemies"][0] }) {
-  const shakeAnim = useRef(new Animated.Value(0)).current;
-  const prevHp = useRef(enemy.hp);
+function RageBar({ current, max }: { current: number; max: number }) {
+  const pct = current / max;
+  const anim = useRef(new Animated.Value(pct)).current;
+  const pulseOp = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    if (enemy.hp < prevHp.current) {
-      Animated.sequence([
-        Animated.timing(shakeAnim, { toValue:  7, duration: 55, useNativeDriver: true }),
-        Animated.timing(shakeAnim, { toValue: -7, duration: 55, useNativeDriver: true }),
-        Animated.timing(shakeAnim, { toValue:  4, duration: 55, useNativeDriver: true }),
-        Animated.timing(shakeAnim, { toValue:  0, duration: 55, useNativeDriver: true }),
-      ]).start();
-    }
-    prevHp.current = enemy.hp;
-  }, [enemy.hp]);
+    Animated.timing(anim, { toValue: pct, duration: 300, useNativeDriver: false }).start();
+  }, [pct]);
 
-  const isDead = enemy.hp <= 0;
+  useEffect(() => {
+    if (pct > 0.75) {
+      const loop = Animated.loop(Animated.sequence([
+        Animated.timing(pulseOp, { toValue: 0.5, duration: 300, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 1,   duration: 300, useNativeDriver: true }),
+      ]));
+      loop.start();
+      return () => loop.stop();
+    }
+    pulseOp.setValue(1);
+  }, [pct > 0.75]);
+
+  const fillColor = pct < 0.5 ? "#F59E0B" : pct < 0.8 ? "#EF4444" : "#DC2626";
 
   return (
-    <Animated.View style={[styles.enemyCard, {
-      opacity: isDead ? 0.4 : 1,
-      transform: [{ translateX: shakeAnim }],
-    }]}>
-      <Text style={styles.enemySprite}>{enemy.sprite}</Text>
-      <View style={styles.enemyInfo}>
-        <Text style={styles.enemyName}>{enemy.name}</Text>
-        <HpBar current={enemy.hp} max={enemy.maxHp} color="#FF4455" label="HP" />
-      </View>
-      {isDead && (
-        <View style={styles.deadBadge}>
-          <Text style={styles.deadText}>DEFEATED</Text>
+    <View style={styles.rageRow}>
+      <Text style={styles.rageLabel}>⚡ RAGE</Text>
+      <Animated.View style={[styles.rageBarWrap, { opacity: pulseOp }]}>
+        <View style={styles.rageBarBg}>
+          <Animated.View style={[styles.rageBarFill, {
+            backgroundColor: fillColor,
+            width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+          }]} />
         </View>
-      )}
-    </Animated.View>
+      </Animated.View>
+      {pct >= 1 && <Text style={styles.rageFullText}>공격!</Text>}
+    </View>
   );
 }
 
 export default function BattleArea() {
-  const colors = useColors();
-  const insets = useSafeAreaInsets();
-  const { hero, enemies, score, turn, comboCount } = useGame();
-  const topPad = Platform.OS === "web" ? 67 : insets.top;
+  const insets  = useSafeAreaInsets();
+  const { boss, bossAnim, score, turn, comboCount } = useGame();
+  const topPad  = Platform.OS === "web" ? 67 : insets.top;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.battleBg, paddingTop: topPad + 6 }]}>
-      {/* Top bar: score + turn + combo */}
+    <View style={[styles.container, { paddingTop: topPad + 4 }]}>
+      {/* Score / Turn / Combo row */}
       <View style={styles.topBar}>
         <View>
           <Text style={styles.statLabel}>SCORE</Text>
@@ -94,24 +111,32 @@ export default function BattleArea() {
         )}
       </View>
 
-      {/* Battle row */}
-      <View style={styles.battleRow}>
-        {/* Hero */}
-        <View style={styles.heroBox}>
-          <Text style={styles.heroSprite}>🧙</Text>
-          <HpBar current={hero.hp}   max={hero.maxHp}   color={colors.playerHp} label="HP" />
-          <HpBar current={hero.mana} max={hero.maxMana} color={colors.mana}     label="MP" />
+      {/* Boss section */}
+      <View style={styles.bossSection}>
+        {/* Boss HP bar — centered above boss */}
+        <View style={styles.bossHpRow}>
+          <Text style={styles.bossHpLabel}>⚔️ BOSS</Text>
+          <AnimatedHpBar
+            current={boss.hp}
+            max={boss.maxHp}
+            color="#DC2626"
+            bgColor="#FEE2E2"
+            height={14}
+          />
         </View>
 
-        {/* VS divider */}
-        <View style={styles.vsDivider}>
-          <Text style={styles.vsText}>VS</Text>
+        {/* Pixel art boss */}
+        <View style={styles.bossCanvas}>
+          <PixelBoss bossAnim={bossAnim} />
+          {boss.hp <= 0 && (
+            <View style={styles.deadOverlay}>
+              <Text style={styles.deadText}>DEFEATED</Text>
+            </View>
+          )}
         </View>
 
-        {/* Enemies */}
-        <View style={styles.enemiesBox}>
-          {enemies.map((e) => <EnemyCard key={e.id} enemy={e} />)}
-        </View>
+        {/* Rage gauge below boss */}
+        <RageBar current={boss.rage} max={boss.maxRage} />
       </View>
     </View>
   );
@@ -120,6 +145,7 @@ export default function BattleArea() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: "#F8F9FF",
     paddingHorizontal: 12,
     paddingBottom: 4,
   },
@@ -127,124 +153,114 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 8,
+    marginBottom: 6,
   },
   statLabel: {
-    fontSize: 10,
+    fontSize: 9,
     color: "#AAAACC",
     fontWeight: "700",
     letterSpacing: 1.5,
   },
   statValue: {
-    fontSize: 20,
+    fontSize: 18,
     color: "#1A1A2E",
     fontWeight: "800",
   },
   comboBadge: {
-    backgroundColor: "#9575CD",
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    backgroundColor: "#7C3AED",
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   comboText: {
     color: "#fff",
     fontWeight: "800",
-    fontSize: 12,
-  },
-  battleRow: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  heroBox: {
-    width: 90,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  heroSprite: {
-    fontSize: 46,
-    marginBottom: 6,
-  },
-  vsDivider: {
-    alignItems: "center",
-    justifyContent: "center",
-    width: 24,
-  },
-  vsText: {
-    color: "#BBBBCC",
-    fontWeight: "900",
     fontSize: 11,
-    letterSpacing: 1,
   },
-  enemiesBox: {
+  bossSection: {
     flex: 1,
-    gap: 7,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  bossHpRow: {
+    width: "90%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  bossHpLabel: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#DC2626",
+    letterSpacing: 0.5,
+    width: 52,
+  },
+  hpBarWrap: {
+    flex: 1,
+    overflow: "hidden",
+    position: "relative",
     justifyContent: "center",
   },
-  enemyCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderWidth: 1,
-    borderColor: "#E4E6F0",
-    gap: 8,
-    position: "relative",
+  hpBarFill: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
   },
-  enemySprite: {
-    fontSize: 28,
-  },
-  enemyInfo: {
-    flex: 1,
-    gap: 3,
-  },
-  enemyName: {
-    color: "#1A1A2E",
-    fontWeight: "700",
-    fontSize: 12,
-  },
-  hpRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  hpLabel: {
+  hpBarText: {
+    position: "absolute",
+    right: 6,
     fontSize: 9,
-    color: "#AAAACC",
-    width: 16,
+    color: "#555",
     fontWeight: "700",
   },
-  hpBg: {
-    flex: 1,
-    height: 7,
-    backgroundColor: "#EEF0F8",
-    borderRadius: 4,
-    overflow: "hidden",
+  bossCanvas: {
+    alignItems: "center",
+    justifyContent: "center",
   },
-  hpFill: {
-    height: "100%",
-    borderRadius: 4,
-  },
-  hpNum: {
-    fontSize: 9,
-    color: "#AAAACC",
-    width: 38,
-    textAlign: "right",
-  },
-  deadBadge: {
+  deadOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(255,255,255,0.75)",
-    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.65)",
     alignItems: "center",
     justifyContent: "center",
   },
   deadText: {
-    color: "#FF4455",
+    color: "#DC2626",
+    fontWeight: "900",
+    fontSize: 14,
+    letterSpacing: 3,
+  },
+  rageRow: {
+    width: "90%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  rageLabel: {
+    fontSize: 9,
     fontWeight: "800",
-    fontSize: 11,
-    letterSpacing: 2,
+    color: "#F59E0B",
+    letterSpacing: 0.5,
+    width: 52,
+  },
+  rageBarWrap: {
+    flex: 1,
+  },
+  rageBarBg: {
+    height: 8,
+    backgroundColor: "#FEF3C7",
+    borderRadius: 4,
+    overflow: "hidden",
+  },
+  rageBarFill: {
+    height: "100%",
+    borderRadius: 4,
+  },
+  rageFullText: {
+    color: "#DC2626",
+    fontWeight: "900",
+    fontSize: 10,
+    letterSpacing: 1,
   },
 });

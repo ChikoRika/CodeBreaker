@@ -1,7 +1,6 @@
-import React, { useEffect, useRef } from "react";
+import React, { useRef, useState } from "react";
 import {
   Animated,
-  Dimensions,
   Platform,
   StyleSheet,
   Text,
@@ -13,41 +12,38 @@ import BattleArea from "@/components/BattleArea";
 import PuzzleGrid from "@/components/PuzzleGrid";
 import AllyStrip from "@/components/AllyStrip";
 import FeverEffect from "@/components/FeverEffect";
-import { GameProvider, useGame } from "@/context/GameContext";
+import AttackEffect from "@/components/AttackEffect";
+import { GameProvider, useGame, Element } from "@/context/GameContext";
 import { useColors } from "@/hooks/useColors";
 
-const { height: SCREEN_H } = Dimensions.get("window");
+// ─── Damage floats ────────────────────────────────────────────────────────────
 
-// ─── Floating damage numbers ──────────────────────────────────────────────────
-
-function FloatText({ float }: {
+function FloatItem({ float }: {
   float: { id: string; value: number; type: string };
 }) {
-  const rise    = useRef(new Animated.Value(0)).current;
-  const opacity = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
+  const rise  = useRef(new Animated.Value(0)).current;
+  const alpha = useRef(new Animated.Value(1)).current;
+  React.useEffect(() => {
     Animated.parallel([
-      Animated.timing(rise,    { toValue: -80, duration: 1100, useNativeDriver: true }),
+      Animated.timing(rise,  { toValue: -70, duration: 1100, useNativeDriver: true }),
       Animated.sequence([
         Animated.delay(500),
-        Animated.timing(opacity, { toValue: 0, duration: 600, useNativeDriver: true }),
+        Animated.timing(alpha, { toValue: 0, duration: 600, useNativeDriver: true }),
       ]),
     ]).start();
   }, []);
 
   const color =
-    float.type === "blast" ? "#F9A825"
+    float.type === "blast" ? "#F59E0B"
+    : float.type === "heal"  ? "#22C55E"
     : float.type === "skill" ? "#FFB300"
-    : float.type === "heal"  ? "#26D97A"
-    : "#EC407A";
-
+    : "#EF4444";
   const prefix = float.type === "heal" ? "+" : "-";
-  const suffix = float.type === "blast" ? " 💥" : float.type === "skill" ? " ✦" : "";
+  const suffix = float.type === "blast" ? " 💥" : "";
 
   return (
     <Animated.View
-      style={[styles.floatWrap, { top: SCREEN_H * 0.28, transform: [{ translateY: rise }], opacity }]}
+      style={[styles.floatWrap, { transform: [{ translateY: rise }], opacity: alpha }]}
       pointerEvents="none"
     >
       <Text style={[styles.floatText, { color }]}>
@@ -61,7 +57,7 @@ function DamageFloats() {
   const { damageFloats } = useGame();
   return (
     <>
-      {damageFloats.map((f) => <FloatText key={f.id} float={f} />)}
+      {damageFloats.map((f) => <FloatItem key={f.id} float={f} />)}
     </>
   );
 }
@@ -71,50 +67,52 @@ function DamageFloats() {
 function GameUI() {
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
-  const { resetGame, hero, enemies, turn, enemyAttack, isFever } = useGame();
+  const { resetGame, hero, boss, isFever, attackEvents } = useGame();
+  const [lastAttackElement, setLastAttackElement] = useState<Element | null>(null);
+  const attackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
+  const bossDead  = boss.hp <= 0;
+  const heroDead  = hero.hp <= 0;
 
-  const allDead  = enemies.every((e) => e.hp <= 0);
-  const heroDead = hero.hp <= 0;
-
-  const prevTurnRef = useRef(turn);
-  useEffect(() => {
-    if (turn !== prevTurnRef.current && !allDead && !heroDead) {
-      const t = setTimeout(enemyAttack, 600);
-      prevTurnRef.current = turn;
-      return () => clearTimeout(t);
-    }
-  }, [turn]);
+  const handleAttack = (element: Element) => {
+    setLastAttackElement(element);
+    if (attackTimeoutRef.current) clearTimeout(attackTimeoutRef.current);
+    attackTimeoutRef.current = setTimeout(() => setLastAttackElement(null), 600);
+  };
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background, paddingBottom: bottomPad }]}>
-      {/* Top: battle area */}
+      {/* Battle section */}
       <View style={styles.battleSection}>
         <BattleArea />
       </View>
 
-      {/* Middle: ally thumbnails strip */}
-      <AllyStrip />
+      {/* Ally portrait strip */}
+      <AllyStrip attackingElement={lastAttackElement} />
 
       {/* Divider */}
       <View style={[styles.divider, { backgroundColor: isFever ? "#FF8800" : colors.border }]} />
 
-      {/* Bottom: puzzle grid */}
+      {/* Puzzle grid */}
       <View style={styles.puzzleSection}>
-        <PuzzleGrid />
+        <PuzzleGrid onAttack={handleAttack} />
       </View>
 
-      {/* Fever full-screen overlay */}
+      {/* Attack projectile effects */}
+      <AttackEffect events={attackEvents} />
+
+      {/* Fever full-screen effect */}
       <FeverEffect />
 
       {/* Game over / victory overlay */}
-      {(allDead || heroDead) && (
+      {(bossDead || heroDead) && (
         <View style={styles.endOverlay}>
-          <Text style={[styles.endTitle, { color: allDead ? "#F9A825" : "#FF4455" }]}>
-            {allDead ? "VICTORY!" : "GAME OVER"}
+          <Text style={[styles.endTitle, { color: bossDead ? "#F59E0B" : "#EF4444" }]}>
+            {bossDead ? "VICTORY!" : "GAME OVER"}
           </Text>
           <Text style={styles.endSub}>
-            {allDead ? "모든 적을 물리쳤습니다!" : "쓰러지고 말았습니다..."}
+            {bossDead ? "보스를 물리쳤습니다!" : "쓰러지고 말았습니다..."}
           </Text>
           <TouchableOpacity
             style={[styles.retryBtn, { backgroundColor: colors.primary }]}
@@ -149,7 +147,7 @@ const styles = StyleSheet.create({
   battleSection: {
     flex: 4,
     minHeight: 160,
-    maxHeight: 220,
+    maxHeight: 230,
   },
   divider: {
     height: 2,
@@ -188,10 +186,11 @@ const styles = StyleSheet.create({
   },
   floatWrap: {
     position: "absolute",
-    left: "35%",
+    left: "38%",
+    top: "28%",
   },
   floatText: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: "900",
   },
 });
