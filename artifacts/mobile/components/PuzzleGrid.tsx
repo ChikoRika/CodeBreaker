@@ -35,11 +35,12 @@ const BORDER_RADIUS = Math.round(CELL_SIZE * 0.22);
 
 // ─── Palette ───────────────────────────────────────────────────────────────────
 const BLOCK_PALETTE: Record<BlockColor, { base: string; shadow: string; textColor: string }> = {
-  red:    { base: "#FF4B7E", shadow: "#CC2A5B", textColor: "#fff" },
-  blue:   { base: "#2BC5E8", shadow: "#1890AA", textColor: "#fff" },
-  green:  { base: "#3DCCA8", shadow: "#1F9980", textColor: "#fff" },
-  yellow: { base: "#FFD03A", shadow: "#CCAA00", textColor: "#111" },
-  purple: { base: "#8B69E6", shadow: "#5A3DB0", textColor: "#fff" },
+  red:     { base: "#FF4B7E", shadow: "#CC2A5B", textColor: "#fff" },
+  blue:    { base: "#2BC5E8", shadow: "#1890AA", textColor: "#fff" },
+  green:   { base: "#3DCCA8", shadow: "#1F9980", textColor: "#fff" },
+  yellow:  { base: "#FFD03A", shadow: "#CCAA00", textColor: "#111" },
+  purple:  { base: "#8B69E6", shadow: "#5A3DB0", textColor: "#fff" },
+  rainbow: { base: "#FFFFFF", shadow: "#CCCCCC", textColor: "#333" },
 };
 
 // ─── Sparkle ring ─────────────────────────────────────────────────────────────
@@ -114,11 +115,15 @@ function BlockCell({ block, isSelected, isPath }: {
       <View style={[styles.cellFace, {
         backgroundColor: pal.base,
         borderRadius: BORDER_RADIUS,
-        borderColor: block.isBomb ? "#FFD700" : "rgba(255,255,255,0.42)",
-        borderWidth: block.isBomb ? 2.5 : 1.5,
+        borderColor: block.isBomb ? "#FFD700"
+          : block.color === "rainbow" ? "#FF88CC"
+          : "rgba(255,255,255,0.42)",
+        borderWidth: block.isBomb ? 2.5 : block.color === "rainbow" ? 2 : 1.5,
       }]}>
         {block.isBomb ? (
           <Text style={styles.bombEmoji}>💣</Text>
+        ) : block.color === "rainbow" ? (
+          <Text style={styles.rainbowIcon}>🌈</Text>
         ) : block.color === "green" ? (
           <Text style={styles.hpIcon}>❤️</Text>
         ) : (
@@ -627,6 +632,9 @@ const styles = StyleSheet.create({
   },
   bombEmoji: {
     fontSize: Math.round(CELL_SIZE * 0.4),
+  },
+  rainbowIcon: {
+    fontSize: Math.round(CELL_SIZE * 0.44),
   },
   sparkleRing: {
     position: "absolute",

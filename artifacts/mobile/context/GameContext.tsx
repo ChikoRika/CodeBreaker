@@ -9,16 +9,17 @@ import React, {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type BlockColor = "red" | "blue" | "green" | "yellow" | "purple";
+export type BlockColor = "red" | "blue" | "green" | "yellow" | "purple" | "rainbow";
 export type Element    = "fire" | "water" | "heal" | "light" | "wind" | "dark";
 export type SkillType  = "active" | "passive" | "leader";
 
 export const COLOR_ELEMENT: Record<BlockColor, Element> = {
-  red:    "fire",
-  blue:   "water",
-  green:  "heal",
-  yellow: "light",
-  purple: "wind",
+  red:     "fire",
+  blue:    "water",
+  green:   "heal",
+  yellow:  "light",
+  purple:  "wind",
+  rainbow: "fire", // fallback; actual element decided by chain color
 };
 
 export type Block = {
@@ -224,14 +225,15 @@ export type GameContextType = {
 const COLORS: BlockColor[] = ["red", "blue", "green", "yellow", "purple"];
 const FEVER_COL_COLORS: BlockColor[] = ["red", "red", "blue", "blue", "yellow", "yellow"];
 
-// #4: Heal(green) blocks appear less often — 10% chance vs 22.5% for each other color
+// #4: Heal(green) blocks appear less often; rainbow is rare (~5%)
 function randomColor(): BlockColor {
   const r = Math.random();
-  if (r < 0.10) return "green";   // 10% heal
-  if (r < 0.35) return "red";     // 25% fire
-  if (r < 0.60) return "blue";    // 25% water
-  if (r < 0.80) return "yellow";  // 20% light
-  return "purple";                 // 20% wind
+  if (r < 0.05) return "rainbow"; //  5% rainbow (connects to all)
+  if (r < 0.13) return "green";   //  8% heal
+  if (r < 0.36) return "red";     // 23% fire
+  if (r < 0.59) return "blue";    // 23% water
+  if (r < 0.79) return "yellow";  // 20% light
+  return "purple";                 // 21% wind
 }
 
 function makeBlock(feverFill?: boolean, col?: number): Block {
@@ -325,10 +327,11 @@ export function isAdjacent(a: [number, number], b: [number, number]): boolean {
   );
 }
 
+// Returns the first non-rainbow color in the path, or null if all rainbow
 function chainColor(path: [number, number][], grid: Cell[][]): BlockColor | null {
   for (const [r, c] of path) {
     const cell = grid[r][c];
-    if (cell) return cell.color;
+    if (cell && cell.color !== "rainbow") return cell.color;
   }
   return null;
 }
@@ -597,8 +600,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (!newCell || newCell.isBomb) return;
     if (!isAdjacent(last, [row, col])) return;
 
-    const ct = chainColor(cur, gridRef.current);
-    if (ct !== null && newCell.color !== ct) return;
+    // During fever all blocks connect freely; rainbow always connects to anything
+    const isRainbow = newCell.color === "rainbow";
+    if (!isFeverRef.current && !isRainbow) {
+      const ct = chainColor(cur, gridRef.current);
+      if (ct !== null && newCell.color !== ct) return;
+    }
 
     const newPath: [number, number][] = [...cur, [row, col]];
     linkPathRef.current = newPath;

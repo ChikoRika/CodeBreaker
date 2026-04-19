@@ -575,6 +575,7 @@ const styles = StyleSheet.create({
   },
   bossSection: {
     flex: 1, alignItems: "center", justifyContent: "center", gap: 3, zIndex: 2,
+    paddingTop: 12,
   },
   bossHpRow: {
     width: "92%", flexDirection: "row", alignItems: "center", gap: 8,
