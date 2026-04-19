@@ -73,6 +73,11 @@ export type CombatHit = {
   strong?:    boolean;
 };
 
+export type BlockBreakEvent = {
+  id:    string;
+  items: Array<{ row: number; col: number; color: BlockColor }>;
+};
+
 export type BossAnimState   = "idle" | "hit" | "attack";
 export type BossSkillEffect = "none" | "tenjikaibaku";
 
@@ -135,6 +140,7 @@ export type GameContextType = {
   feverTimerPct:   number;
   attackEvents:    AttackEvent[];
   combatHits:      CombatHit[];
+  blockBreakEvent: BlockBreakEvent | null;
   startLink:       (row: number, col: number) => void;
   extendLink:      (row: number, col: number) => void;
   endLink:         () => void;
@@ -254,8 +260,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [isFever,       setIsFever]       = useState(false);
   const [feverSecsLeft, setFeverSecsLeft] = useState(0);
   const [feverTimerPct, setFeverTimerPct] = useState(0);
-  const [attackEvents,  setAttackEvents]  = useState<AttackEvent[]>([]);
-  const [combatHits,    setCombatHits]    = useState<CombatHit[]>([]);
+  const [attackEvents,     setAttackEvents]     = useState<AttackEvent[]>([]);
+  const [combatHits,       setCombatHits]       = useState<CombatHit[]>([]);
+  const [blockBreakEvent,  setBlockBreakEvent]  = useState<BlockBreakEvent | null>(null);
   const combatHitCounter = useRef(0);
 
   // Synchronous refs
@@ -482,6 +489,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const isBomb      = newLevel === 4;
     const blockCount  = path.length; // ALL blocks count for damage
 
+    // Record cleared block positions for break animation
+    const breakItems = path.slice(0, -1).map(([r, c]) => ({
+      row: r, col: c,
+      color: (currentGrid[r]?.[c]?.color ?? "red") as BlockColor,
+    }));
+    setBlockBreakEvent({ id: String(Date.now() + Math.random()), items: breakItems });
+
     // Apply grid changes: remove all blocks except last (becomes merged)
     const newGrid = currentGrid.map((r) => r.map((c) => c));
     for (let i = 0; i < path.length - 1; i++) newGrid[path[i][0]][path[i][1]] = null;
@@ -649,7 +663,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       currentAllyIdx, strokesThisTurn,
       score, turn, linkPath, isLinking,
       damageFloats, comboCount, feverGauge, isFever, feverSecsLeft,
-      feverTimerPct, attackEvents, combatHits,
+      feverTimerPct, attackEvents, combatHits, blockBreakEvent,
       startLink, extendLink, endLink, handleBombTap, resetGame,
     }}>
       {children}

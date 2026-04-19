@@ -3,6 +3,7 @@ import {
   Animated,
   Dimensions,
   Modal,
+  PanResponder,
   Platform,
   ScrollView,
   StyleSheet,
@@ -10,6 +11,8 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { getMasterVolume, setMasterVolume } from "@/utils/SoundManager";
+import { setBGMVolume } from "@/utils/AudioManager";
 import Svg, { Circle, G, Line, Polygon, Rect } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PixelBoss from "@/components/PixelBoss";
@@ -197,6 +200,89 @@ function ComboBadge() {
   );
 }
 
+// ─── Volume slider ────────────────────────────────────────────────────────────
+
+const SLIDER_W = 210;
+
+function VolumeSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const responder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder:  () => true,
+      onPanResponderGrant: (e) => {
+        const v = Math.max(0, Math.min(1, e.nativeEvent.locationX / SLIDER_W));
+        onChange(v);
+      },
+      onPanResponderMove: (e) => {
+        const v = Math.max(0, Math.min(1, e.nativeEvent.locationX / SLIDER_W));
+        onChange(v);
+      },
+    })
+  ).current;
+  const fillW = Math.round(value * SLIDER_W);
+  return (
+    <View style={mStyles.sliderRow}>
+      <Text style={mStyles.sliderIcon}>🔈</Text>
+      <View {...responder.panHandlers} style={[mStyles.sliderTrack, { width: SLIDER_W }]}>
+        <View style={[mStyles.sliderFill, { width: fillW }]} />
+        <View style={[mStyles.sliderThumb, { left: Math.max(0, fillW - 12) }]} />
+      </View>
+      <Text style={mStyles.sliderIcon}>🔊</Text>
+      <Text style={mStyles.sliderPct}>{Math.round(value * 100)}%</Text>
+    </View>
+  );
+}
+
+// ─── Battle menu modal ────────────────────────────────────────────────────────
+
+function BattleMenuModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const [vol, setVol] = useState(getMasterVolume());
+  const handleVol = (v: number) => {
+    setVol(v);
+    setMasterVolume(v);
+    setBGMVolume(v);
+  };
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <TouchableOpacity style={mStyles.overlay} activeOpacity={1} onPress={onClose}>
+        <TouchableOpacity activeOpacity={1} style={mStyles.card} onPress={() => {}}>
+          <View style={mStyles.header}>
+            <Text style={mStyles.title}>⚙️ 메뉴</Text>
+            <TouchableOpacity onPress={onClose} style={mStyles.closeBtn}>
+              <Text style={mStyles.closeTxt}>✕</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={mStyles.divider} />
+          <View style={mStyles.section}>
+            <Text style={mStyles.sectionTitle}>🔊 사운드 설정</Text>
+            <Text style={mStyles.sectionLabel}>전체 볼륨</Text>
+            <VolumeSlider value={vol} onChange={handleVol} />
+          </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
+  );
+}
+
+const mStyles = StyleSheet.create({
+  overlay:     { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
+  card:        { width: "100%", maxWidth: 340, backgroundColor: "#FFFFFF", borderRadius: 20, padding: 22, elevation: 10 },
+  header:      { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  title:       { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
+  closeBtn:    { width: 28, height: 28, borderRadius: 14, backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center" },
+  closeTxt:    { fontSize: 14, color: "#555", fontWeight: "700" },
+  divider:     { height: 1, backgroundColor: "#EEEEEE", marginVertical: 14 },
+  section:     { gap: 10 },
+  sectionTitle:{ fontSize: 14, fontWeight: "800", color: "#1A1A3E" },
+  sectionLabel:{ fontSize: 12, color: "#7788AA", fontWeight: "600" },
+  sliderRow:   { flexDirection: "row", alignItems: "center", gap: 10 },
+  sliderTrack: { height: 8, backgroundColor: "#E0E0EE", borderRadius: 4, position: "relative", justifyContent: "center" },
+  sliderFill:  { position: "absolute", left: 0, top: 0, bottom: 0, backgroundColor: "#7C3AED", borderRadius: 4 },
+  sliderThumb: { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFF", borderWidth: 2, borderColor: "#7C3AED", top: -8, shadowColor: "#7C3AED", shadowRadius: 4, shadowOpacity: 0.4, elevation: 4 },
+  sliderIcon:  { fontSize: 16 },
+  sliderPct:   { fontSize: 12, fontWeight: "700", color: "#445566", width: 34 },
+});
+
 // ─── Boss info modal ──────────────────────────────────────────────────────────
 
 function BossInfoModal({ visible, boss, onClose }: {
@@ -270,6 +356,7 @@ export default function BattleArea() {
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const [bgSize, setBgSize] = useState({ w: W, h: 220 });
   const [showInfo, setShowInfo] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
 
   return (
     <View
@@ -281,13 +368,18 @@ export default function BattleArea() {
     >
       <NeonGeoBg w={bgSize.w} h={bgSize.h} />
 
-      {/* SCORE (left) + COMBO (right) */}
+      {/* SCORE (left) + COMBO (absolute center) + MENU (right) */}
       <View style={styles.topBar}>
         <View>
           <Text style={styles.statLabel}>SCORE</Text>
           <Text style={styles.statValue}>{score.toLocaleString()}</Text>
         </View>
-        <ComboBadge />
+        <View style={styles.comboCenterWrap} pointerEvents="none">
+          <ComboBadge />
+        </View>
+        <TouchableOpacity onPress={() => setShowMenu(true)} style={styles.menuBtn}>
+          <Text style={styles.menuBtnTxt}>☰</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Boss section */}
@@ -325,6 +417,7 @@ export default function BattleArea() {
       </View>
 
       <BossInfoModal visible={showInfo} boss={boss} onClose={() => setShowInfo(false)} />
+      <BattleMenuModal visible={showMenu} onClose={() => setShowMenu(false)} />
     </View>
   );
 }
@@ -358,6 +451,23 @@ const styles = StyleSheet.create({
   },
   comboText: {
     color: "#FFF", fontWeight: "900", fontSize: 12, letterSpacing: 0.8,
+  },
+  comboCenterWrap: {
+    position: "absolute",
+    left: 0, right: 0,
+    alignItems: "center",
+    top: 0,
+    zIndex: 1,
+  },
+  menuBtn: {
+    width: 34, height: 34,
+    backgroundColor: "rgba(255,255,255,0.9)",
+    borderRadius: 9,
+    borderWidth: 1, borderColor: "#BBCCEE",
+    alignItems: "center", justifyContent: "center",
+  },
+  menuBtnTxt: {
+    fontSize: 18, fontWeight: "700", color: "#2244AA",
   },
   bossSection: {
     flex: 1, alignItems: "center", justifyContent: "center", gap: 3, zIndex: 2,

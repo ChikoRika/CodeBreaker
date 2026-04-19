@@ -147,8 +147,9 @@ export default function DungeonsScreen() {
   const botPad = Platform.OS === "web" ? 20 : insets.bottom;
 
   const handleEnter = () => {
+    const dungeonId = selectedDungeon?.id;
     setSelectedDungeon(null);
-    router.push({ pathname: "/dungeon-move", params: { dungeonId: String(selectedDungeon!.id) } });
+    if (dungeonId) router.push({ pathname: "/dungeon-move", params: { dungeonId: String(dungeonId) } });
   };
 
   return (

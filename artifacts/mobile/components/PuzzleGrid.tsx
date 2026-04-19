@@ -34,11 +34,11 @@ const CELL_SIZE     = Math.min(CELL_W, CELL_H);
 const BORDER_RADIUS = Math.round(CELL_SIZE * 0.22);
 
 const BLOCK_PALETTE: Record<BlockColor, { base: string; shadow: string; textColor: string }> = {
-  red:    { base: "#FF4B7E", shadow: "#C81F5C", textColor: "#fff" },
-  blue:   { base: "#2BC5E8", shadow: "#0090B8", textColor: "#fff" },
-  green:  { base: "#3DCCA8", shadow: "#1A9E7C", textColor: "#fff" },
-  yellow: { base: "#FFD03A", shadow: "#D4A400", textColor: "#fff" },
-  purple: { base: "#8B69E6", shadow: "#5C38B8", textColor: "#fff" },
+  red:    { base: "#FF0033", shadow: "#AA0020", textColor: "#fff" },
+  blue:   { base: "#0055FF", shadow: "#003DBB", textColor: "#fff" },
+  green:  { base: "#00BB44", shadow: "#007A2C", textColor: "#fff" },
+  yellow: { base: "#FFBB00", shadow: "#CC8800", textColor: "#111" },
+  purple: { base: "#9900EE", shadow: "#6500A0", textColor: "#fff" },
 };
 
 // ─── Sparkle ring on selected blocks ─────────────────────────────────────────
@@ -125,14 +125,21 @@ function BlockCell({ block, isSelected, isPath }: {
       <View style={[styles.cellFace, {
         backgroundColor: pal.base,
         borderRadius: BORDER_RADIUS,
-        borderColor: block.isBomb ? "#FFD700" : "transparent",
-        borderWidth: block.isBomb ? 2.5 : 0,
+        borderColor: block.isBomb ? "#FFD700" : "rgba(255,255,255,0.38)",
+        borderWidth: block.isBomb ? 2.5 : 1.5,
       }]}>
-        {/* Highlight */}
-        <View style={[styles.cellHighlight, {
+        {/* Glass bottom darkening */}
+        <View style={[styles.glassBottom, {
+          borderBottomLeftRadius: BORDER_RADIUS,
+          borderBottomRightRadius: BORDER_RADIUS,
+        }]} />
+        {/* Glass top highlight */}
+        <View style={[styles.glassTop, {
           borderTopLeftRadius: BORDER_RADIUS,
           borderTopRightRadius: BORDER_RADIUS,
         }]} />
+        {/* Glass diagonal inner shine */}
+        <View style={styles.glassShine} />
 
         {block.isBomb ? (
           <Text style={styles.bombEmoji}>💣</Text>
@@ -146,6 +153,65 @@ function BlockCell({ block, isSelected, isPath }: {
       {/* Sparkle ring on selected/path blocks */}
       {(isSelected || isPath) && <SparkleRing />}
     </Animated.View>
+  );
+}
+
+// ─── Block break particle effect ─────────────────────────────────────────────
+
+const PARTICLE_COUNT = 7;
+
+function BlockBreakEffect({ row, col, color }: { row: number; col: number; color: string }) {
+  const anims = useRef(
+    Array.from({ length: PARTICLE_COUNT }, () => ({
+      xy: new Animated.ValueXY({ x: 0, y: 0 }),
+      op: new Animated.Value(1),
+      sc: new Animated.Value(1),
+    }))
+  ).current;
+
+  useEffect(() => {
+    const animations = anims.map((a, i) => {
+      const angle = (Math.PI * 2 * i) / PARTICLE_COUNT - Math.PI / 2;
+      const dist  = CELL_SIZE * (0.55 + (i % 3) * 0.2);
+      return Animated.parallel([
+        Animated.timing(a.xy, {
+          toValue: { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist },
+          duration: 380, useNativeDriver: true,
+        }),
+        Animated.timing(a.op, { toValue: 0,   duration: 380, useNativeDriver: true }),
+        Animated.timing(a.sc, { toValue: 0.1, duration: 380, useNativeDriver: true }),
+      ]);
+    });
+    Animated.parallel(animations).start();
+  }, []);
+
+  const bx = col * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2 - 7;
+  const by = row * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2 - 7;
+
+  return (
+    <>
+      {anims.map((a, i) => (
+        <Animated.View
+          key={i}
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            left: bx, top: by,
+            width: 14, height: 14,
+            backgroundColor: color,
+            borderRadius: 4,
+            borderWidth: 1.5,
+            borderColor: "rgba(255,255,255,0.6)",
+            transform: [
+              { translateX: a.xy.x },
+              { translateY: a.xy.y },
+              { scale: a.sc },
+            ],
+            opacity: a.op,
+          }}
+        />
+      ))}
+    </>
   );
 }
 
@@ -381,8 +447,28 @@ export default function PuzzleGrid({ onAttack }: {
 }) {
   const {
     grid, linkPath, isLinking, feverGauge, isFever, feverSecsLeft, feverTimerPct,
-    startLink, extendLink, endLink, handleBombTap, attackEvents,
+    startLink, extendLink, endLink, handleBombTap, attackEvents, blockBreakEvent,
   } = useGame();
+
+  const [breakEffects, setBreakEffects] = useState<
+    Array<{ id: string; row: number; col: number; color: string }>
+  >([]);
+
+  useEffect(() => {
+    if (!blockBreakEvent) return;
+    const newEffects = blockBreakEvent.items.map((item) => ({
+      id: `${blockBreakEvent.id}-${item.row}-${item.col}`,
+      row: item.row,
+      col: item.col,
+      color: BLOCK_PALETTE[item.color].base,
+    }));
+    setBreakEffects((prev) => [...prev, ...newEffects]);
+    const ids = new Set(newEffects.map((e) => e.id));
+    const timer = setTimeout(() => {
+      setBreakEffects((prev) => prev.filter((e) => !ids.has(e.id)));
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [blockBreakEvent]);
 
   const startLinkRef  = useRef(startLink);
   const extendLinkRef = useRef(extendLink);
@@ -538,6 +624,9 @@ export default function PuzzleGrid({ onAttack }: {
             </View>
           ))}
           <LightningLine path={linkPath} />
+          {breakEffects.map((e) => (
+            <BlockBreakEffect key={e.id} row={e.row} col={e.col} color={e.color} />
+          ))}
         </View>
 
         {chainCount >= 3 && (
@@ -626,11 +715,25 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     overflow: "hidden",
   },
-  cellHighlight: {
+  glassTop: {
     position: "absolute",
     top: 0, left: 0, right: 0,
-    height: "32%",
-    backgroundColor: "rgba(255,255,255,0.25)",
+    height: "44%",
+    backgroundColor: "rgba(255,255,255,0.36)",
+  },
+  glassBottom: {
+    position: "absolute",
+    bottom: 0, left: 0, right: 0,
+    height: "22%",
+    backgroundColor: "rgba(0,0,0,0.22)",
+  },
+  glassShine: {
+    position: "absolute",
+    top: "5%", left: "7%",
+    width: "27%", height: "18%",
+    backgroundColor: "rgba(255,255,255,0.65)",
+    borderRadius: 3,
+    transform: [{ rotate: "15deg" }],
   },
   levelNum: {
     fontWeight: "900",

@@ -13,7 +13,8 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getMasterVolume, setMasterVolume, startBGM, stopBGM } from "@/utils/SoundManager";
+import { getMasterVolume, setMasterVolume } from "@/utils/SoundManager";
+import { playHomeBGM, setBGMVolume, getBGMVolume } from "@/utils/AudioManager";
 
 const { width: W, height: H } = Dimensions.get("window");
 const BG_IMAGE = require("@/assets/images/home_bg.png");
@@ -78,6 +79,7 @@ function MenuModal({ visible, onClose }: { visible: boolean; onClose: () => void
   const handleVolume = (v: number) => {
     setVol(v);
     setMasterVolume(v);
+    setBGMVolume(v);
   };
 
   return (
@@ -168,8 +170,7 @@ export default function HomeScreen() {
       Animated.spring(logoScale, { toValue: 1, speed: 8, bounciness: 6, useNativeDriver: true }),
       Animated.timing(logoOp, { toValue: 1, duration: 700, useNativeDriver: true }),
     ]).start();
-    startBGM();
-    return () => stopBGM();
+    playHomeBGM();
   }, []);
 
   return (

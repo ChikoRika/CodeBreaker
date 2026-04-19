@@ -18,7 +18,8 @@ import CombatEffectsOverlay from "@/components/CombatEffectsOverlay";
 import AttackProjectileOverlay from "@/components/AttackProjectileOverlay";
 import { GameProvider, useGame, Element } from "@/context/GameContext";
 import { useColors } from "@/hooks/useColors";
-import { playFeverStart, startBGM, stopBGM } from "@/utils/SoundManager";
+import { playFeverStart } from "@/utils/SoundManager";
+import { playBattleBGM, stopBattleBGM, stopHomeBGM, playHomeBGM } from "@/utils/AudioManager";
 
 const { width: W, height: H } = Dimensions.get("window");
 
@@ -141,7 +142,14 @@ function GameUI() {
     ]).start();
   }, [combatHits]);
 
-  useEffect(() => { startBGM(); return () => stopBGM(); }, []);
+  useEffect(() => {
+    stopHomeBGM();
+    playBattleBGM();
+    return () => {
+      stopBattleBGM();
+      playHomeBGM();
+    };
+  }, []);
 
   const prevFever = useRef(false);
   useEffect(() => {
