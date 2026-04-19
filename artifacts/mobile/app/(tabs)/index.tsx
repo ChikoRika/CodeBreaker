@@ -13,7 +13,7 @@ import BattleArea from "@/components/BattleArea";
 import PuzzleGrid from "@/components/PuzzleGrid";
 import AllyStrip from "@/components/AllyStrip";
 import FeverEffect from "@/components/FeverEffect";
-import AttackEffect from "@/components/AttackEffect";
+import CombatEffectsOverlay from "@/components/CombatEffectsOverlay";
 import { GameProvider, useGame, Element } from "@/context/GameContext";
 import { useColors } from "@/hooks/useColors";
 
@@ -159,8 +159,37 @@ function GameUI() {
   const colors  = useColors();
   const insets  = useSafeAreaInsets();
   const {
-    resetGame, allies, boss, isFever, attackEvents, bossSkillEffect, comboCount,
+    resetGame, allies, boss, isFever, attackEvents, bossSkillEffect,
+    comboCount, combatHits,
   } = useGame();
+
+  // Camera shake driven by combatHits
+  const shakeX         = useRef(new Animated.Value(0)).current;
+  const shakeY         = useRef(new Animated.Value(0)).current;
+  const lastShakeHitId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!combatHits.length) return;
+    const latest = combatHits[combatHits.length - 1];
+    if (latest.id === lastShakeHitId.current) return;
+    lastShakeHitId.current = latest.id;
+
+    const ix = latest.strong ? 18 : latest.targetType === "ally" ? 13 : 7;
+    const iy = latest.strong ? 10 : 4;
+
+    Animated.sequence([
+      Animated.timing(shakeX, { toValue:  ix, duration: 35, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: -ix, duration: 35, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue:  ix * 0.5, duration: 25, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: 0,   duration: 25, useNativeDriver: true }),
+    ]).start();
+
+    Animated.sequence([
+      Animated.timing(shakeY, { toValue:  iy, duration: 40, useNativeDriver: true }),
+      Animated.timing(shakeY, { toValue: -iy, duration: 40, useNativeDriver: true }),
+      Animated.timing(shakeY, { toValue: 0,   duration: 30, useNativeDriver: true }),
+    ]).start();
+  }, [combatHits]);
 
   const [lastAttackElement, setLastAttackElement] = useState<Element | null>(null);
   const attackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -193,7 +222,11 @@ function GameUI() {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, paddingBottom: bottomPad }]}>
+    <Animated.View style={[styles.root, {
+      backgroundColor: colors.background,
+      paddingBottom: bottomPad,
+      transform: [{ translateX: shakeX }, { translateY: shakeY }],
+    }]}>
       {/* Combo badge — centered at top, visible when combo > 1 */}
       {comboCount > 1 && (
         <Animated.View style={[styles.comboCenterBadge, { opacity: comboFlash }]}
@@ -218,8 +251,8 @@ function GameUI() {
         <PuzzleGrid onAttack={handleAttack} />
       </View>
 
-      {/* Projectile attack effects */}
-      <AttackEffect events={attackEvents} />
+      {/* Crash Fever-style combat effects overlay */}
+      <CombatEffectsOverlay />
 
       {/* Fever full-screen effect */}
       <FeverEffect />
@@ -248,7 +281,7 @@ function GameUI() {
       )}
 
       <DamageFloats />
-    </View>
+    </Animated.View>
   );
 }
 

@@ -64,6 +64,15 @@ export type DamageFloat = {
   col:   number;
 };
 
+export type CombatHit = {
+  id:         string;
+  element:    Element;
+  damage:     number;
+  targetType: "boss" | "ally";
+  allyIdx?:   number;
+  strong?:    boolean;
+};
+
 export type BossAnimState   = "idle" | "hit" | "attack";
 export type BossSkillEffect = "none" | "tenjikaibaku";
 
@@ -77,19 +86,19 @@ export const STROKES_PER_TURN = 3;
 
 export const ALLY_DEFS = [
   {
-    id: "fire",  element: "fire"  as Element, name: "불꽃",
+    id: "fire",  element: "fire"  as Element, name: "아카네",
     emoji: "🔥", label: "불",
     borderColor: "#F97316", bgTop: "#FFF7ED", bgBot: "#FED7AA", textColor: "#C2410C",
     atk: 890,  def: 360, maxHp: 18000,
   },
   {
-    id: "water", element: "water" as Element, name: "물결",
+    id: "water", element: "water" as Element, name: "미유",
     emoji: "💧", label: "물",
     borderColor: "#3B82F6", bgTop: "#EFF6FF", bgBot: "#BFDBFE", textColor: "#1D4ED8",
     atk: 400,  def: 600, maxHp: 35000,
   },
   {
-    id: "light", element: "light" as Element, name: "빛살",
+    id: "light", element: "light" as Element, name: "시즈카",
     emoji: "⚡", label: "빛",
     borderColor: "#EAB308", bgTop: "#FEFCE8", bgBot: "#FEF08A", textColor: "#A16207",
     atk: 780,  def: 490, maxHp: 28000,
@@ -123,7 +132,9 @@ export type GameContextType = {
   feverGauge:      number;
   isFever:         boolean;
   feverSecsLeft:   number;
+  feverTimerPct:   number;
   attackEvents:    AttackEvent[];
+  combatHits:      CombatHit[];
   startLink:       (row: number, col: number) => void;
   extendLink:      (row: number, col: number) => void;
   endLink:         () => void;
@@ -242,7 +253,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [feverGauge,    setFeverGauge]    = useState(0);
   const [isFever,       setIsFever]       = useState(false);
   const [feverSecsLeft, setFeverSecsLeft] = useState(0);
+  const [feverTimerPct, setFeverTimerPct] = useState(0);
   const [attackEvents,  setAttackEvents]  = useState<AttackEvent[]>([]);
+  const [combatHits,    setCombatHits]    = useState<CombatHit[]>([]);
+  const combatHitCounter = useRef(0);
 
   // Synchronous refs
   const gridRef            = useRef(grid);
@@ -298,8 +312,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         setIsFever(false);
         setFeverGauge(0);
         setFeverSecsLeft(0);
+        setFeverTimerPct(0);
       } else {
         setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
+        setFeverTimerPct(Math.min(1, feverTimerMsRef.current / FEVER_BASE_MS));
       }
     }, 100);
   }, [stopFeverTimer]);
@@ -311,9 +327,19 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setIsFever(true);
     setFeverGauge(0);
     setFeverSecsLeft(Math.ceil(FEVER_BASE_MS / 1000));
+    setFeverTimerPct(1);
     syncGrid(makeFeverGrid());
     startFeverTimer();
   }, [startFeverTimer]);
+
+  const addCombatHit = useCallback((
+    element: Element, damage: number,
+    targetType: CombatHit["targetType"], allyIdx?: number, strong?: boolean
+  ) => {
+    const id = `ch${combatHitCounter.current++}`;
+    const hit: CombatHit = { id, element, damage, targetType, allyIdx, strong };
+    setCombatHits((p) => [...p.slice(-9), hit]);
+  }, []);
 
   // ─── Rage increase (called once per attack stroke) ───────────────────────
 
@@ -336,6 +362,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const hit = a.map((al) => ({ ...al, hp: Math.max(0, al.hp - dmg) }));
       syncAllies(hit);
       addFloat(dmg, "damage");
+      a.forEach((al, i) => {
+        setTimeout(() => addCombatHit("fire", dmg, "ally", i, true), i * 120);
+      });
       const nb = { ...b, rage: 0 };
       syncBoss(nb);
       setTimeout(() => {
@@ -347,15 +376,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const prevMs = Math.floor(prevRage / 100);
       const newMs  = Math.floor(rawRage  / 100);
       if (newMs > prevMs) {
-        // Each crossed milestone → random alive ally takes 1,000 fixed damage
         const alive = a.filter((al) => al.hp > 0);
         if (alive.length > 0) {
           const target = alive[Math.floor(Math.random() * alive.length)];
+          const targetIdx = a.findIndex((al) => al.id === target.id);
           const hit = a.map((al) =>
             al.id === target.id ? { ...al, hp: Math.max(0, al.hp - 1000) } : al
           );
           syncAllies(hit);
           addFloat(1000, "damage");
+          addCombatHit("fire", 1000, "ally", targetIdx, false);
           setBossAnim("attack");
           setTimeout(() => setBossAnim("idle"), 450);
         }
@@ -363,18 +393,19 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const nb = { ...b, rage: rawRage };
       syncBoss(nb);
     }
-  }, [addFloat]);
+  }, [addFloat, addCombatHit]);
 
   // ─── Boss HP damage (no rage — rage handled separately per stroke) ────────
 
   const damageBoss = useCallback((dmg: number, element: Element) => {
     if (dmg <= 0) return;
     addAttackEvent(element, dmg);
+    addCombatHit(element, dmg, "boss", undefined, dmg > 8000);
     setBossAnim("hit");
     setTimeout(() => setBossAnim("idle"), 450);
     const nb = { ...bossRef.current, hp: Math.max(0, bossRef.current.hp - dmg) };
     syncBoss(nb);
-  }, [addAttackEvent]);
+  }, [addAttackEvent, addCombatHit]);
 
   // ─── Heal all allies ─────────────────────────────────────────────────────
 
@@ -419,13 +450,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (!newCell || newCell.isBomb) return;
     if (!isAdjacent(last, [row, col])) return;
 
-    // Must match color and level
+    // Must match color (level doesn't matter)
     const ct = chainColor(cur, gridRef.current);
-    if (ct !== null) {
-      if (newCell.color !== ct) return;
-      const firstCell = gridRef.current[cur[0][0]]?.[cur[0][1]];
-      if (firstCell && newCell.level !== firstCell.level) return;
-    }
+    if (ct !== null && newCell.color !== ct) return;
 
     const newPath: [number, number][] = [...cur, [row, col]];
     linkPathRef.current = newPath;
@@ -567,6 +594,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (isFeverRef.current) {
       feverTimerMsRef.current = Math.min(feverTimerMsRef.current + count * 300, 15000);
       setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
+      setFeverTimerPct(Math.min(1, feverTimerMsRef.current / FEVER_BASE_MS));
     } else {
       const fg = Math.min(FEVER_MAX, feverGaugeRef.current + count * 5);
       feverGaugeRef.current = fg;
@@ -609,8 +637,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setComboCount(0);
     setFeverGauge(0); feverGaugeRef.current = 0;
     setIsFever(false); isFeverRef.current = false;
-    setFeverSecsLeft(0); feverTimerMsRef.current = 0; stopFeverTimer();
+    setFeverSecsLeft(0); setFeverTimerPct(0);
+    feverTimerMsRef.current = 0; stopFeverTimer();
     setAttackEvents([]);
+    setCombatHits([]);
   }, [stopFeverTimer]);
 
   return (
@@ -619,7 +649,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       currentAllyIdx, strokesThisTurn,
       score, turn, linkPath, isLinking,
       damageFloats, comboCount, feverGauge, isFever, feverSecsLeft,
-      attackEvents,
+      feverTimerPct, attackEvents, combatHits,
       startLink, extendLink, endLink, handleBombTap, resetGame,
     }}>
       {children}

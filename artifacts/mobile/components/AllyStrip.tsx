@@ -1,6 +1,12 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, StyleSheet, Text, View } from "react-native";
+import { Animated, Image, StyleSheet, Text, View } from "react-native";
 import { useGame, Element, ALLY_DEFS } from "@/context/GameContext";
+
+const CHAR_IMAGES = [
+  require("../assets/images/akane.jpg"),
+  require("../assets/images/miyu.jpg"),
+  require("../assets/images/shizuka.jpg"),
+] as const;
 
 const PORTRAIT_W  = 76;
 const PORTRAIT_H  = 84;
@@ -159,8 +165,17 @@ function Portrait({
 
         {isCurrentTurn && <NeonBorder color={ally.borderColor} />}
 
-        <Text style={styles.portraitEmoji}>{ally.emoji}</Text>
-        <Text style={[styles.portraitLabel, { color: ally.textColor }]}>{ally.label}</Text>
+        {/* Character image — cropped to face area */}
+        <Image
+          source={CHAR_IMAGES[ALLY_DEFS.indexOf(ally as any)]}
+          style={styles.charImage}
+          resizeMode="cover"
+        />
+
+        {/* Element label badge */}
+        <View style={[styles.labelBadge, { backgroundColor: ally.borderColor + "CC" }]}>
+          <Text style={styles.labelBadgeText}>{ally.label}</Text>
+        </View>
 
         {/* HP bar overlaid at bottom of portrait */}
         <View style={styles.hpOverlayBg}>
@@ -249,14 +264,24 @@ const styles = StyleSheet.create({
   neonRight:  { right: 0,  top: 0,    bottom: 0,   width: 3 },
   neonBottom: { bottom: 0, left: 0,     right: 0,  height: 3 },
   neonLeft:   { left: 0,   top: 0,    bottom: 0,   width: 3 },
-  portraitEmoji: {
-    fontSize: 30,
-    marginBottom: 2,
+  charImage: {
+    position: "absolute",
+    top: 0, left: 0,
+    width: PORTRAIT_W,
+    height: PORTRAIT_H * 2.2,
   },
-  portraitLabel: {
-    fontSize: 11,
+  labelBadge: {
+    position: "absolute",
+    top: 4, right: 4,
+    borderRadius: 5,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+  },
+  labelBadgeText: {
+    fontSize: 9,
     fontWeight: "900",
-    letterSpacing: 0.5,
+    color: "#FFFFFF",
+    letterSpacing: 0.3,
   },
   cornerTL: { position: "absolute", top: -1, left: -1,   width: CORNER_SIZE, height: CORNER_SIZE, borderTopWidth: 2.5, borderLeftWidth: 2.5 },
   cornerTR: { position: "absolute", top: -1, right: -1,  width: CORNER_SIZE, height: CORNER_SIZE, borderTopWidth: 2.5, borderRightWidth: 2.5 },

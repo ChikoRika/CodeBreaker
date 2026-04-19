@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Dimensions,
@@ -148,59 +148,136 @@ function BlockCell({ block, isSelected, isPath }: {
   );
 }
 
-// ─── Link line overlay ────────────────────────────────────────────────────────
+// ─── Lightning line overlay ───────────────────────────────────────────────────
 
-function LinkLine({ path }: { path: [number, number][] }) {
+function seededJitter(s: number): number {
+  const x = Math.sin(s * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x); // 0..1
+}
+
+function LightningLine({ path }: { path: [number, number][] }) {
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (path.length < 2) return;
+    const id = setInterval(() => setTick((t) => t + 1), 75);
+    return () => clearInterval(id);
+  }, [path.length]);
+
   if (path.length < 2) return null;
+
+  const segs: React.ReactElement[] = [];
+  path.slice(0, -1).forEach((pos, si) => {
+    const next = path[si + 1];
+    const x1 = pos[1]  * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
+    const y1 = pos[0]  * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
+    const x2 = next[1] * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
+    const y2 = next[0] * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
+
+    const dx  = x2 - x1;
+    const dy  = y2 - y1;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    const nx  = -dy / len;
+    const ny  =  dx / len;
+
+    const PTS    = 5;
+    const JITTER = CELL_SIZE * 0.30;
+    let px = x1, py = y1;
+
+    for (let j = 1; j <= PTS; j++) {
+      const t   = j / PTS;
+      const mx  = x1 + dx * t;
+      const my  = y1 + dy * t;
+      const rnd = seededJitter(tick * 37 + si * 97 + j * 13) * 2 - 1;
+      const off = j < PTS ? rnd * JITTER * (1 - t * 0.3) : 0;
+      const cx  = mx + nx * off;
+      const cy  = my + ny * off;
+
+      const sdx   = cx - px;
+      const sdy   = cy - py;
+      const slen  = Math.sqrt(sdx * sdx + sdy * sdy);
+      const angle = (Math.atan2(sdy, sdx) * 180) / Math.PI;
+      const style = {
+        transform: [{ rotate: `${angle}deg` }] as any,
+        transformOrigin: "0 50%",
+      };
+
+      // Outer glow
+      segs.push(<View key={`g${si}-${j}`} style={[{
+        position: "absolute", left: px, top: py - 5,
+        width: slen, height: 10,
+        backgroundColor: "rgba(0,210,255,0.18)",
+        borderRadius: 5,
+      }, style]} />);
+
+      // Electric core
+      segs.push(<View key={`c${si}-${j}`} style={[{
+        position: "absolute", left: px, top: py - 2,
+        width: slen, height: 4,
+        backgroundColor: "rgba(100,240,255,0.92)",
+        borderRadius: 2,
+      }, style]} />);
+
+      // White hot center
+      segs.push(<View key={`w${si}-${j}`} style={[{
+        position: "absolute", left: px, top: py - 0.5,
+        width: slen, height: 1.5,
+        backgroundColor: "rgba(255,255,255,1)",
+      }, style]} />);
+
+      px = cx; py = cy;
+    }
+
+    // Node dot at each block center
+    segs.push(<View key={`nd${si}`} style={{
+      position: "absolute",
+      left: x1 - 4, top: y1 - 4,
+      width: 8, height: 8, borderRadius: 4,
+      backgroundColor: "rgba(160,245,255,0.9)",
+    }} />);
+  });
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {path.slice(0, -1).map((pos, i) => {
-        const next = path[i + 1];
-        const x1 = pos[1]  * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
-        const y1 = pos[0]  * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
-        const x2 = next[1] * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
-        const y2 = next[0] * (CELL_SIZE + CELL_GAP) + CELL_SIZE / 2;
-        const dx = x2 - x1; const dy = y2 - y1;
-        const len = Math.sqrt(dx * dx + dy * dy);
-        const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-        return (
-          <View key={i} style={{
-            position: "absolute",
-            left: x1, top: y1 - 4,
-            width: len, height: 8,
-            backgroundColor: "rgba(255,255,255,0.92)",
-            borderRadius: 4,
-            transform: [{ rotate: `${angle}deg` }],
-            transformOrigin: "0 50%",
-          }} />
-        );
-      })}
+      {segs}
     </View>
   );
 }
 
 // ─── Fever gauge ──────────────────────────────────────────────────────────────
 
-function FeverGauge({ gauge, isFever, secsLeft }: {
-  gauge: number; isFever: boolean; secsLeft: number;
+function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
+  gauge: number; isFever: boolean; secsLeft: number; feverTimerPct: number;
 }) {
-  const pct      = gauge / FEVER_MAX;
-  const anim     = useRef(new Animated.Value(pct)).current;
-  const pulseOp  = useRef(new Animated.Value(1)).current;
-  const neonOp   = useRef(new Animated.Value(0)).current;
-  const neonLoop = useRef<Animated.CompositeAnimation | null>(null);
+  const displayPct = isFever ? feverTimerPct : gauge / FEVER_MAX;
+  const anim       = useRef(new Animated.Value(displayPct)).current;
+  const prevPct    = useRef(displayPct);
+  const gainFlash  = useRef(new Animated.Value(0)).current;
+  const pulseOp    = useRef(new Animated.Value(1)).current;
+  const neonOp     = useRef(new Animated.Value(0)).current;
+  const fusePulse  = useRef(new Animated.Value(0)).current;
+  const neonLoop   = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
-    Animated.timing(anim, { toValue: pct, duration: 300, useNativeDriver: false }).start();
-  }, [pct]);
+    Animated.timing(anim, { toValue: displayPct, duration: 280, useNativeDriver: false }).start();
+  }, [displayPct]);
+
+  // Detect fever timer extension (blocks cleared → timer jumps up)
+  useEffect(() => {
+    if (isFever && feverTimerPct > prevPct.current + 0.01) {
+      gainFlash.setValue(1);
+      Animated.timing(gainFlash, { toValue: 0, duration: 700, useNativeDriver: false }).start();
+    }
+    prevPct.current = feverTimerPct;
+  }, [feverTimerPct, isFever]);
 
   useEffect(() => {
     if (isFever) {
-      const loop = Animated.loop(Animated.sequence([
-        Animated.timing(pulseOp, { toValue: 0.4, duration: 200, useNativeDriver: true }),
-        Animated.timing(pulseOp, { toValue: 1,   duration: 200, useNativeDriver: true }),
+      const pulseLoop = Animated.loop(Animated.sequence([
+        Animated.timing(pulseOp, { toValue: 0.45, duration: 200, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 1,    duration: 200, useNativeDriver: true }),
       ]));
-      loop.start();
+      pulseLoop.start();
 
       neonLoop.current = Animated.loop(Animated.sequence([
         Animated.timing(neonOp, { toValue: 1,    duration: 90, useNativeDriver: true }),
@@ -208,11 +285,31 @@ function FeverGauge({ gauge, isFever, secsLeft }: {
       ]));
       neonLoop.current.start();
 
-      return () => { loop.stop(); neonLoop.current?.stop(); };
+      const fuseLoop = Animated.loop(Animated.sequence([
+        Animated.timing(fusePulse, { toValue: 1,   duration: 130, useNativeDriver: true }),
+        Animated.timing(fusePulse, { toValue: 0.2, duration: 130, useNativeDriver: true }),
+      ]));
+      fuseLoop.start();
+
+      return () => {
+        pulseLoop.stop();
+        neonLoop.current?.stop();
+        fuseLoop.stop();
+      };
     }
     pulseOp.setValue(1);
     neonOp.setValue(0);
+    fusePulse.setValue(0);
+    gainFlash.setValue(0);
   }, [isFever]);
+
+  const fillColor = gainFlash.interpolate({
+    inputRange:  [0, 1],
+    outputRange: [isFever ? "#FF8800" : "#8B69E6", "#22C55E"],
+  });
+
+  const fuseColor  = displayPct < 0.18 ? "#FF2200" : "#FF9900";
+  const fuseScale  = displayPct < 0.18 ? 1.5 : 1.0;
 
   return (
     <View style={styles.gaugeRow}>
@@ -220,14 +317,13 @@ function FeverGauge({ gauge, isFever, secsLeft }: {
         {isFever ? `🔥 ${secsLeft}초` : "FEVER"}
       </Text>
 
-      {/* Gauge bar with neon border overlay when fever */}
       <View style={styles.gaugeWrap}>
         {isFever && (
           <Animated.View style={[styles.neonGaugeBorder, { opacity: neonOp }]} />
         )}
         <View style={styles.gaugeBg}>
           <Animated.View style={[styles.gaugeFill, {
-            backgroundColor: isFever ? "#FF8800" : "#8B69E6",
+            backgroundColor: fillColor,
             width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
             opacity: isFever ? pulseOp : 1,
           }]} />
@@ -235,6 +331,16 @@ function FeverGauge({ gauge, isFever, secsLeft }: {
             <View key={p} style={[styles.gaugeTick, { left: `${p}%` as any }]} />
           ))}
         </View>
+
+        {/* Fuse spark at the burn tip */}
+        {isFever && (
+          <Animated.View style={[styles.fuseSpark, {
+            left: `${Math.max(0, Math.min(1, displayPct)) * 100}%` as any,
+            backgroundColor: fuseColor,
+            opacity: fusePulse,
+            transform: [{ scale: fuseScale }],
+          }]} />
+        )}
       </View>
 
       {isFever && (
@@ -250,9 +356,9 @@ function TurnIndicator() {
   const { strokesThisTurn, currentAllyIdx } = useGame();
   const dots = Array.from({ length: 3 }, (_, i) => i < strokesThisTurn);
   const def  = [
-    { color: "#F97316", label: "불꽃" },
-    { color: "#3B82F6", label: "물결" },
-    { color: "#EAB308", label: "빛살" },
+    { color: "#F97316", label: "아카네" },
+    { color: "#3B82F6", label: "미유" },
+    { color: "#EAB308", label: "시즈카" },
   ][currentAllyIdx];
 
   return (
@@ -273,7 +379,7 @@ export default function PuzzleGrid({ onAttack }: {
   onAttack?: (element: Element) => void;
 }) {
   const {
-    grid, linkPath, isLinking, feverGauge, isFever, feverSecsLeft,
+    grid, linkPath, isLinking, feverGauge, isFever, feverSecsLeft, feverTimerPct,
     startLink, extendLink, endLink, handleBombTap, attackEvents,
   } = useGame();
 
@@ -430,7 +536,7 @@ export default function PuzzleGrid({ onAttack }: {
               })}
             </View>
           ))}
-          <LinkLine path={linkPath} />
+          <LightningLine path={linkPath} />
         </View>
 
         {chainCount >= 3 && (
@@ -441,7 +547,7 @@ export default function PuzzleGrid({ onAttack }: {
       </View>
 
       {/* Fever gauge */}
-      <FeverGauge gauge={feverGauge} isFever={isFever} secsLeft={feverSecsLeft} />
+      <FeverGauge gauge={feverGauge} isFever={isFever} secsLeft={feverSecsLeft} feverTimerPct={feverTimerPct} />
     </View>
   );
 }
@@ -604,5 +710,13 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     width: 46,
     textAlign: "right",
+  },
+  fuseSpark: {
+    position: "absolute",
+    top: -3,
+    marginLeft: -6,
+    width: 12, height: 16,
+    borderRadius: 6,
+    zIndex: 6,
   },
 });
