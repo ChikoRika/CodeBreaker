@@ -184,16 +184,19 @@ function BossSkillOverlay() {
 
 // ─── Pixel-art traffic light ──────────────────────────────────────────────────
 
-function PixelTrafficLight({ lightsOn, isEnraged }: { lightsOn: number; isEnraged: boolean }) {
+function PixelTrafficLight({ lightsOn, isEnraged, allRedBlink }: {
+  lightsOn: number; isEnraged: boolean; allRedBlink?: boolean;
+}) {
   const flickerAnim = useRef(new Animated.Value(1)).current;
   const loopRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
-    if (lightsOn >= 3) {
+    const shouldBlink = lightsOn >= 3 || allRedBlink;
+    if (shouldBlink) {
       loopRef.current?.stop();
       loopRef.current = Animated.loop(Animated.sequence([
-        Animated.timing(flickerAnim, { toValue: 0.35, duration: 140, useNativeDriver: true }),
-        Animated.timing(flickerAnim, { toValue: 1,    duration: 140, useNativeDriver: true }),
+        Animated.timing(flickerAnim, { toValue: 0.15, duration: 200, useNativeDriver: true }),
+        Animated.timing(flickerAnim, { toValue: 1,    duration: 200, useNativeDriver: true }),
       ]));
       loopRef.current.start();
     } else {
@@ -201,7 +204,7 @@ function PixelTrafficLight({ lightsOn, isEnraged }: { lightsOn: number; isEnrage
       flickerAnim.setValue(1);
     }
     return () => loopRef.current?.stop();
-  }, [lightsOn]);
+  }, [lightsOn, allRedBlink]);
 
   // Light definitions: left=green, mid=orange, right=red
   const LIGHTS = [
@@ -210,31 +213,30 @@ function PixelTrafficLight({ lightsOn, isEnraged }: { lightsOn: number; isEnrage
     { off: "#3D0A0A", on: "#FF2222", glow: "#FF0000", threshold: 3 },
   ];
   const W = 72, H = 26;
-  const R = 7; // light radius
+  const R = 7;
   const xs = [14, 36, 58];
   const cy = H / 2;
 
   const svgContent = (
     <Svg width={W} height={H}>
-      {/* Housing — gray tones, rounded */}
+      {/* Housing */}
       <Rect x={1} y={1} width={W-2} height={H-2} rx={6} fill="#4A4A4A" />
       <Rect x={2} y={2} width={W-4} height={H-4} rx={5} fill="#5E5E5E" />
-      {/* Pixel-art border highlight */}
+      {/* Uniform border highlight — all 4 sides equally */}
       <Rect x={1} y={1} width={W-2} height={2} fill="#888888" />
+      <Rect x={1} y={H-3} width={W-2} height={2} fill="#444444" />
       <Rect x={1} y={1} width={2} height={H-2} fill="#888888" />
+      <Rect x={W-3} y={1} width={2} height={H-2} fill="#444444" />
       {/* Lights */}
       {LIGHTS.map((light, i) => {
-        const lit = lightsOn >= light.threshold;
+        const lit = allRedBlink ? true : (lightsOn >= light.threshold);
+        const lightOn = allRedBlink ? "#FF2222" : (lit ? light.on : light.off);
+        const glowColor = allRedBlink ? "#FF0000" : light.glow;
         return (
           <G key={i}>
-            {/* Glow ring */}
-            {lit && <Circle cx={xs[i]} cy={cy} r={R+3} fill={light.glow} opacity={0.25} />}
-            {/* Main bulb */}
-            <Rect x={xs[i]-R} y={cy-R} width={R*2} height={R*2} rx={R*0.4}
-              fill={lit ? light.on : light.off} />
-            {/* Highlight pixel */}
+            {lit && <Circle cx={xs[i]} cy={cy} r={R+3} fill={glowColor} opacity={0.28} />}
+            <Rect x={xs[i]-R} y={cy-R} width={R*2} height={R*2} rx={R*0.4} fill={lightOn} />
             {lit && <Rect x={xs[i]-R+2} y={cy-R+2} width={3} height={3} rx={1} fill="rgba(255,255,255,0.55)" />}
-            {/* Pixel-art dark edge */}
             <Rect x={xs[i]-R} y={cy+R-2} width={R*2} height={2} rx={0}
               fill={lit ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.2)"} />
           </G>
@@ -243,7 +245,8 @@ function PixelTrafficLight({ lightsOn, isEnraged }: { lightsOn: number; isEnrage
     </Svg>
   );
 
-  if (lightsOn >= 3) {
+  const shouldBlink = lightsOn >= 3 || allRedBlink;
+  if (shouldBlink) {
     return <Animated.View style={{ opacity: flickerAnim }}>{svgContent}</Animated.View>;
   }
   return <View>{svgContent}</View>;
@@ -252,7 +255,7 @@ function PixelTrafficLight({ lightsOn, isEnraged }: { lightsOn: number; isEnrage
 // ─── Boss Count Display (replaces Rage bar) ───────────────────────────────────
 
 function BossCountDisplay() {
-  const { boss } = useGame();
+  const { boss, bossCountFull } = useGame();
   const { count, maxCount, isEnraged, skillIndex } = boss;
   const nextSkill = GRAK_SKILLS[skillIndex];
 
@@ -266,7 +269,7 @@ function BossCountDisplay() {
         <Text style={[styles.countLabel, isEnraged && { color: "#FF2222" }]}>
           {isEnraged ? "💢 광폭화" : "⏱ 카운트"}
         </Text>
-        <PixelTrafficLight lightsOn={lightsOn} isEnraged={isEnraged} />
+        <PixelTrafficLight lightsOn={lightsOn} isEnraged={isEnraged} allRedBlink={bossCountFull} />
         <Text style={styles.countNum}>{count} / {maxCount}</Text>
       </View>
 
@@ -764,7 +767,7 @@ const styles = StyleSheet.create({
   hpBarText:    { position: "absolute", right: 6, fontSize: 8, color: "#555577", fontWeight: "700" },
   bossCanvas:   { alignItems: "center", justifyContent: "center", position: "relative", width: "100%" },
   skillOverlay: {
-    backgroundColor: "rgba(55,0,90,0.88)",
+    backgroundColor: "rgba(90,20,130,0.62)",
     alignItems: "center",
     justifyContent: "center",
     zIndex: 40,

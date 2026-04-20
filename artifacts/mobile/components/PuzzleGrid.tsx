@@ -392,6 +392,49 @@ function LightningLine({ path, color }: { path: [number, number][]; color: strin
   return <View style={StyleSheet.absoluteFill} pointerEvents="none">{segs}</View>;
 }
 
+// ─── Rock drop cell (낙석 주의 퍼즐 내 낙석 애니메이션) ──────────────────────────
+function RockDropCell({ row, col }: { row: number; col: number }) {
+  const fallAnim  = useRef(new Animated.Value(-CELL_SIZE * 2)).current;
+  const fadeAnim  = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(fallAnim, { toValue: 0, duration: 480, useNativeDriver: true }),
+      Animated.sequence([
+        Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }),
+        Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
+      ]),
+    ]).start();
+  }, []);
+
+  const left = CONTAINER_PADDING + col * (CELL_SIZE + CELL_GAP);
+  const top  = CONTAINER_PADDING + row * (CELL_SIZE + CELL_GAP);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        left,
+        top,
+        width: CELL_SIZE,
+        height: CELL_SIZE,
+        zIndex: 80,
+        opacity: fadeAnim,
+        transform: [{ translateY: fallAnim }],
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "rgba(100,80,60,0.85)",
+        borderRadius: BORDER_RADIUS,
+        borderWidth: 2,
+        borderColor: "#7A5C3A",
+      }}
+    >
+      <Text style={{ fontSize: CELL_SIZE * 0.55 }}>🪨</Text>
+    </Animated.View>
+  );
+}
+
 // ─── Fever gauge ──────────────────────────────────────────────────────────────
 
 function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
@@ -410,7 +453,7 @@ function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
   useEffect(() => {
     if (isFever) {
       const pulseLoop = Animated.loop(Animated.sequence([
-        Animated.timing(pulseOp, { toValue: 0.45, duration: 200, useNativeDriver: false }),
+        Animated.timing(pulseOp, { toValue: 0.55, duration: 200, useNativeDriver: false }),
         Animated.timing(pulseOp, { toValue: 1,    duration: 200, useNativeDriver: false }),
       ]));
       pulseLoop.start();
@@ -429,19 +472,23 @@ function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
     pulseOp.setValue(1); neonOp.setValue(0); fusePulse.setValue(0);
   }, [isFever]);
 
-  const fillColor = isFever ? "#FF8800" : "#8B69E6";
-  const fuseColor = displayPct < 0.18 ? "#FF2200" : "#FF9900";
+  // HP-bar style: orange border, orange fill (fever countdown) | purple fill (normal)
+  const borderColor = isFever ? "#FF7700" : "#6A4AB8";
+  const fillColor   = isFever ? "#FF8800" : "#8B69E6";
+  const fuseColor   = displayPct < 0.18 ? "#FF2200" : "#FF9900";
 
   return (
     <View style={styles.gaugeRow}>
-      <Text style={[styles.gaugeLabel, { color: fillColor }]}>
+      <Text style={[styles.gaugeLabel, { color: isFever ? "#FF8800" : "#8B69E6" }]}>
         {isFever ? `🔥 ${secsLeft}초` : "FEVER"}
       </Text>
-      <View style={styles.gaugeWrap}>
+      {/* HP-bar style container with colored border */}
+      <View style={[styles.gaugeWrap, { borderWidth: 2, borderColor, borderRadius: 6, padding: 1 }]}>
         {isFever && <Animated.View style={[styles.neonGaugeBorder, { opacity: neonOp }]} />}
-        <View style={styles.gaugeBg}>
+        <View style={[styles.gaugeBg, { borderRadius: 4, backgroundColor: "rgba(0,0,0,0.45)" }]}>
           <Animated.View style={[styles.gaugeFill, {
             backgroundColor: fillColor,
+            borderRadius: 4,
             width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
             opacity: isFever ? pulseOp : 1,
           }]} />
@@ -471,6 +518,7 @@ export default function PuzzleGrid({ onAttack }: {
     grid, giants, linkPath, feverGauge, isFever, feverSecsLeft, feverTimerPct,
     startLink, extendLink, endLink, handleGiantTap, attackEvents,
     blockBreakEvent, combatHits, isPuzzleLocked, lockedColors, battlePhase,
+    rockDropCells,
   } = useGame();
 
   const isPuzzleLockedRef = useRef(isPuzzleLocked);
@@ -746,6 +794,11 @@ export default function PuzzleGrid({ onAttack }: {
             </Text>
           </View>
         )}
+
+        {/* Puzzle-area rock drop animation (낙석 주의 스킬) */}
+        {rockDropCells.map(([r, c]) => (
+          <RockDropCell key={`rock-${r}-${c}`} row={r} col={c} />
+        ))}
 
         {/* Boss phase dim overlay */}
         <Animated.View
