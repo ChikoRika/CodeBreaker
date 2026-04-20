@@ -107,8 +107,22 @@ export type BossSkillEffect = "none" | "tenjikaibaku" | "cheonbeol_charge" | "ch
 
 export const GRID_COLS     = 6;
 export const GRID_ROWS     = 5;
-export const FEVER_MAX     = 100;
-export const FEVER_BASE_MS = 5000;
+export const FEVER_MAX     = 50;
+export const FEVER_BASE_MS = 6000;
+
+// ─── Fever patterns (10 easy-chain layouts) ───────────────────────────────────
+export const FEVER_PATTERNS: BlockColor[][] = [
+  Array(30).fill("red")    as BlockColor[],
+  Array(30).fill("blue")   as BlockColor[],
+  Array(30).fill("green")  as BlockColor[],
+  Array(30).fill("yellow") as BlockColor[],
+  Array(30).fill("pink")   as BlockColor[],
+  ["red","red","red","red","red","red","blue","blue","blue","blue","blue","blue","green","green","green","green","green","green","red","red","red","red","red","red","blue","blue","blue","blue","blue","blue"] as BlockColor[],
+  ["green","green","green","green","green","green","yellow","yellow","yellow","yellow","yellow","yellow","pink","pink","pink","pink","pink","pink","green","green","green","green","green","green","yellow","yellow","yellow","yellow","yellow","yellow"] as BlockColor[],
+  ["red","red","red","blue","blue","blue","red","red","red","blue","blue","blue","blue","blue","blue","red","red","red","blue","blue","blue","red","red","red","red","red","red","blue","blue","blue"] as BlockColor[],
+  ["green","green","green","yellow","yellow","yellow","green","green","green","yellow","yellow","yellow","green","green","green","yellow","yellow","yellow","yellow","yellow","yellow","green","green","green","yellow","yellow","yellow","green","green","green"] as BlockColor[],
+  ["red","pink","red","pink","red","pink","red","pink","red","pink","red","pink","red","pink","red","pink","red","pink","red","pink","red","pink","red","pink","red","pink","red","pink","red","pink"] as BlockColor[],
+];
 
 // Color → Element
 export const COLOR_ELEMENT: Record<BlockColor, Element | "heal"> = {
@@ -552,10 +566,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const allyTurnsLeftRef    = useRef(3);
   const lockedColorsRef     = useRef<BlockColor[]>([]);
   const lockedTurnsLeftRef  = useRef(0);
-  const feverGaugeRef       = useRef(0);
-  const isFeverRef          = useRef(false);
-  const feverTimerMsRef     = useRef(0);
-  const feverIntervalRef    = useRef<ReturnType<typeof setInterval> | null>(null);
+  const feverGaugeRef         = useRef(0);
+  const isFeverRef            = useRef(false);
+  const feverTimerMsRef       = useRef(0);
+  const feverIntervalRef      = useRef<ReturnType<typeof setInterval> | null>(null);
+  const feverPatternQueueRef  = useRef<number[]>([]);
   const comboCountRef       = useRef(0);
   const floatCounter        = useRef(0);
   const eventCounter        = useRef(0);
@@ -623,6 +638,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     isFeverRef.current      = true;
     feverGaugeRef.current   = 0;
     feverTimerMsRef.current = FEVER_BASE_MS;
+    // Reset pattern queue (will be shuffled fresh on first use)
+    feverPatternQueueRef.current = [];
     setIsFever(true); setFeverGauge(0);
     setFeverSecsLeft(Math.ceil(FEVER_BASE_MS / 1000));
     setFeverTimerPct(1);
@@ -818,7 +835,30 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     // Fill empty cells (gravity)
     const filled = applyGravity(gridRef.current);
-    syncGrid(filled);
+
+    // If in fever: replace entire grid with next shuffled pattern
+    if (isFeverRef.current) {
+      if (feverPatternQueueRef.current.length === 0) {
+        const indices = Array.from({ length: FEVER_PATTERNS.length }, (_, i) => i);
+        for (let i = indices.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [indices[i], indices[j]] = [indices[j], indices[i]];
+        }
+        feverPatternQueueRef.current = indices;
+      }
+      const patIdx = feverPatternQueueRef.current.shift()!;
+      const flat   = FEVER_PATTERNS[patIdx];
+      const patGrid: Cell[][] = Array.from({ length: GRID_ROWS }, (_, r) =>
+        Array.from({ length: GRID_COLS }, (_, c) => ({
+          kind: "normal" as const,
+          color: flat[r * GRID_COLS + c],
+          level: 1 as const,
+        }))
+      );
+      syncGrid(patGrid);
+    } else {
+      syncGrid(filled);
+    }
 
     setTimeout(() => {
       syncPhase("PLAYER_TURN");
@@ -1080,9 +1120,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    // Fever gauge
+    // Fever gauge — fills by actual blocks cleared; triggers at FEVER_MAX (50)
     if (!isFeverRef.current) {
-      const feverGain = Math.min(5, path.length);
+      const feverGain = clearedPositions.length;
       const newFever  = Math.min(FEVER_MAX, feverGaugeRef.current + feverGain);
       feverGaugeRef.current = newFever;
       setFeverGauge(newFever);
@@ -1287,8 +1327,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (!ally || ally.skillType !== "active") return;
     const gauge = allySkillGaugesRef.current[allyIdx];
     if (gauge < 100) return;
-
-    syncPhase("ACTION_PHASE");
     const b = bossRef.current;
 
     if (ally.element === "fire") {
@@ -1342,9 +1380,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const newGauges = allySkillGaugesRef.current.map((g2, i) => i === allyIdx ? 0 : g2);
     allySkillGaugesRef.current = newGauges;
     setAllySkillGauges([...newGauges]);
-
-    setTimeout(() => doBossPhase(), 900);
-  }, [damageBoss, doBossPhase]);
+  }, [damageBoss]);
 
   // ─── Reset ────────────────────────────────────────────────────────────────
 

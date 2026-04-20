@@ -333,14 +333,14 @@ function Portrait({
           <Animated.View style={[
             styles.portraitFrame,
             {
-              borderColor: isCurrentTurn ? allyDef.borderColor : `${allyDef.borderColor}66`,
-              borderWidth: isCurrentTurn ? 3.5 : 1.5,
+              borderColor: allyDef.borderColor,
+              borderWidth: isCurrentTurn ? 4.5 : 2,
               opacity: isDead ? 0.4 : 1,
               ...(isCurrentTurn ? {
                 shadowColor: allyDef.borderColor,
-                shadowRadius: 14,
-                shadowOpacity: 0.9,
-                elevation: 12,
+                shadowRadius: 16,
+                shadowOpacity: 1.0,
+                elevation: 14,
               } : {}),
             },
           ]}>
@@ -371,6 +371,13 @@ function Portrait({
             <View style={styles.giantBadge}>
               <Text style={styles.giantBadgeText}>⭐</Text>
             </View>
+
+            {/* Skill ready badge — top-left corner */}
+            {isActive && skillGauge >= 100 && (
+              <View style={[styles.skillReadyBadge, { borderColor: allyDef.borderColor }]}>
+                <Text style={styles.skillReadyIcon}>!</Text>
+              </View>
+            )}
 
             {/* 남은 턴 overlay on portrait */}
             {isCurrentTurn && (
@@ -556,9 +563,23 @@ const styles = StyleSheet.create({
     fontSize: 7, fontWeight: "900", color: "#FFFFFF", zIndex: 1, letterSpacing: 0.3,
     textShadowColor: "rgba(0,0,0,0.6)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2,
   },
+  skillReadyBadge: {
+    position: "absolute",
+    top: 3, left: 3,
+    width: 18, height: 18,
+    borderRadius: 9,
+    backgroundColor: "#FFD700",
+    borderWidth: 1.5,
+    alignItems: "center", justifyContent: "center",
+    zIndex: 25,
+  },
+  skillReadyIcon: {
+    fontSize: 11, fontWeight: "900", color: "#7C2D12",
+    lineHeight: 14,
+  },
   turnsLeftChip: {
     position: "absolute",
-    bottom: 4,
+    bottom: 18,
     left: 0, right: 0,
     alignItems: "center",
     zIndex: 20,
