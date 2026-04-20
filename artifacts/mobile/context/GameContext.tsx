@@ -160,32 +160,32 @@ export const ALLY_DEFS = [
     borderColor: "#F97316", bgTop: "#FFF7ED", bgBot: "#FED7AA", textColor: "#C2410C",
     atk: 2800, def: 1200, maxHp: 45000,
     skillType: "active" as const,
-    skillName: "화염 강타", skillIcon: "🔥",
-    skillDesc: "공격력의 1200% 화염 데미지를 입힙니다.",
-    giantSkillName: "화염 폭발",
-    giantSkillDesc: "공격력의 2500% 초강력 화염 데미지.",
+    skillName: "삼중 강타", skillIcon: "🔥",
+    skillDesc: "적에게 일반 공격을 3번 시전합니다.",
+    giantSkillName: "불꽃 보충",
+    giantSkillDesc: "거대 블록으로 없앤 블록만큼 빨간 블록을 추가합니다.",
   },
   {
     id: "water", element: "water" as Element, name: "미유",
     emoji: "💧", label: "물",
     borderColor: "#3B82F6", bgTop: "#EFF6FF", bgBot: "#BFDBFE", textColor: "#1D4ED8",
     atk: 1400, def: 2800, maxHp: 80000,
-    skillType: "passive" as const,
-    skillName: "방어의 물", skillIcon: "🛡️",
-    skillDesc: "받는 데미지를 15% 감소시킵니다.",
+    skillType: "active" as const,
+    skillName: "핑크 물결", skillIcon: "💕",
+    skillDesc: "핑크가 아닌 블록 7개를 핑크 블록으로 변환합니다.",
     giantSkillName: "파도 치유",
-    giantSkillDesc: "아군 전체 HP를 최대치의 35% 회복합니다.",
+    giantSkillDesc: "거대 블록 1개당 아군 전체 5,000 회복.",
   },
   {
-    id: "wind", element: "wind" as Element, name: "카제",
+    id: "wind", element: "wind" as Element, name: "시즈카",
     emoji: "🌀", label: "풍",
     borderColor: "#10B981", bgTop: "#ECFDF5", bgBot: "#A7F3D0", textColor: "#065F46",
     atk: 2200, def: 1600, maxHp: 58000,
     skillType: "active" as const,
-    skillName: "선풍 강타", skillIcon: "🌀",
-    skillDesc: "공격력의 1000% 풍속성 데미지를 입힙니다.",
+    skillName: "초록 선풍", skillIcon: "🌿",
+    skillDesc: "초록이 아닌 블록 10개를 초록 블록으로 변환합니다.",
     giantSkillName: "폭풍 강타",
-    giantSkillDesc: "풍속성 데미지 + 보스 카운트 1 감소.",
+    giantSkillDesc: "공격력 10배 계수로 거대 블록 하나당 한 번 공격.",
   },
 ];
 
@@ -906,14 +906,34 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    // Explode any giant blocks in the path (obstacle2 cleared only by giant explosion)
+    // Explode giant blocks in path + chain reactions from explosion radius
     let giantExplodeBonus = 1.0;
-    for (const giantId of giantIdsInPath) {
-      const result = explodeGiant(giantId, newGrid, newGiants);
-      newGrid  = result.grid;
-      newGiants = result.giants;
-      clearedPositions.push(...result.cleared);
-      giantExplodeBonus = 1.5;
+    const allExplodedGiantIds = new Set<string>();
+    if (giantIdsInPath.size > 0) {
+      const pendingGiants = [...giantIdsInPath];
+      const processedGiants = new Set<string>();
+      while (pendingGiants.length > 0) {
+        const gid = pendingGiants.pop()!;
+        if (processedGiants.has(gid)) continue;
+        processedGiants.add(gid);
+        allExplodedGiantIds.add(gid);
+        const result = explodeGiant(gid, newGrid, newGiants);
+        newGrid   = result.grid;
+        newGiants = result.giants;
+        clearedPositions.push(...result.cleared);
+        giantExplodeBonus = 1.5;
+        for (const remaining of result.giants) {
+          if (!processedGiants.has(remaining.id)) {
+            let hit = false;
+            for (let r2 = remaining.row; r2 < remaining.row + remaining.size && !hit; r2++) {
+              for (let c2 = remaining.col; c2 < remaining.col + remaining.size && !hit; c2++) {
+                if (result.grid[r2]?.[c2] === null) hit = true;
+              }
+            }
+            if (hit) pendingGiants.push(remaining.id);
+          }
+        }
+      }
     }
 
     // NOTE: obstacle2 is NOT cleared by normal chain (only by giant explosion)
@@ -987,30 +1007,47 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        // Fire attack from giant explosions in chain
-        if (giantIdsInPath.size > 0) {
-          for (const giantId of giantIdsInPath) {
-            const explodedGiant = gs.find((g) => g.id === giantId);
-            if (explodedGiant) {
-              const gAlly = alliesRef.current.find((al) => al.id === explodedGiant.allyId);
-              if (gAlly && gAlly.hp > 0) {
-                const gAllyIdx = alliesRef.current.findIndex((al) => al.id === gAlly.id);
-                let dmg = 0;
-                if (gAlly.element === "fire") {
-                  dmg = Math.max(1, Math.floor(gAlly.atk * 25 * elementMult("fire", b.element)) - b.def);
-                } else if (gAlly.element === "water") {
-                  healAllAllies(Math.floor(gAlly.maxHp * 0.35));
-                } else if (gAlly.element === "wind") {
-                  dmg = Math.max(1, Math.floor(gAlly.atk * 20 * elementMult("wind", b.element)) - b.def);
-                  const newCount = Math.max(1, bossRef.current.count - 1);
-                  syncBoss({ ...bossRef.current, count: newCount });
+        // Giant explosion effects — based on CURRENT ACTIVE ALLY
+        if (allExplodedGiantIds.size > 0) {
+          const curIdx2  = currentAllyIdxRef.current;
+          const curAlly2 = alliesRef.current[curIdx2];
+          const b2       = bossRef.current;
+          const gCount   = allExplodedGiantIds.size;
+          if (curAlly2 && curAlly2.hp > 0) {
+            if (curAlly2.element === "fire") {
+              // 불꽃 보충: add red blocks = cleared count (capped at 15)
+              const redCount = Math.min(clearedPositions.length, 15);
+              setTimeout(() => {
+                const curGrid2 = gridRef.current;
+                const nonRed: [number,number][] = [];
+                for (let r2 = 0; r2 < GRID_ROWS; r2++)
+                  for (let c2 = 0; c2 < GRID_COLS; c2++) {
+                    const cell2 = curGrid2[r2][c2];
+                    if (cell2?.kind === "normal" && (cell2 as NormalBlock).color !== "red")
+                      nonRed.push([r2, c2]);
+                  }
+                for (let i = nonRed.length - 1; i > 0; i--) {
+                  const j = Math.floor(Math.random() * (i + 1));
+                  [nonRed[i], nonRed[j]] = [nonRed[j], nonRed[i]];
                 }
-                if (dmg > 0) {
-                  setTimeout(() => {
-                    damageBoss(dmg, gAlly.element, gAllyIdx);
-                    addFloat(dmg, "blast");
-                  }, 400);
+                const toConv = nonRed.slice(0, redCount);
+                if (toConv.length > 0) {
+                  const ng2 = gridRef.current.map(row => [...row]);
+                  for (const [r2, c2] of toConv) ng2[r2][c2] = { kind: "normal", color: "red", level: 1 };
+                  syncGrid(ng2);
                 }
+              }, 500);
+            } else if (curAlly2.element === "water") {
+              // 파도 치유: 5000 × giant count
+              setTimeout(() => healAllAllies(5000 * gCount), 400);
+            } else if (curAlly2.element === "wind") {
+              // 폭풍 강타: ATK × 10, once per giant
+              for (let i = 0; i < gCount; i++) {
+                setTimeout(() => {
+                  const dmg2 = Math.max(1, Math.floor(curAlly2.atk * 10 * elementMult("wind", b2.element)) - b2.def);
+                  damageBoss(dmg2, "wind", curIdx2);
+                  addFloat(dmg2, "blast");
+                }, 400 + i * 200);
               }
             }
           }
@@ -1156,37 +1193,86 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const handleGiantTap = useCallback((giantId: string) => {
     if (battlePhaseRef.current !== "PLAYER_TURN") return;
-    const giant = giantsRef.current.find((g) => g.id === giantId);
-    if (!giant) return;
+    if (!giantsRef.current.find((g) => g.id === giantId)) return;
 
     syncPhase("ACTION_PHASE");
 
-    const { grid: newGrid, giants: newGiants, cleared } = explodeGiant(giantId, gridRef.current, giantsRef.current);
-    syncGrid(newGrid);
-    syncGiants(newGiants);
+    // Chain explosion: tapped giant + any giants caught in blast radius
+    let chainGrid  = gridRef.current;
+    let chainGs    = giantsRef.current;
+    const allCleared: [number,number][]  = [];
+    const explodedGs: GiantBlock[]       = [];
+    const pending   = [giantId];
+    const processed = new Set<string>();
 
-    setBlockBreakEvent({ id: String(Date.now()), items: cleared.map(([r, c]) => ({ row: r, col: c, color: giant.color })) });
+    while (pending.length > 0) {
+      const id = pending.pop()!;
+      if (processed.has(id)) continue;
+      processed.add(id);
+      const g = chainGs.find(gg => gg.id === id);
+      if (!g) continue;
+      explodedGs.push(g);
+      const res = explodeGiant(id, chainGrid, chainGs);
+      allCleared.push(...res.cleared);
+      for (const rem of res.giants) {
+        if (!processed.has(rem.id)) {
+          let hit = false;
+          for (let r = rem.row; r < rem.row + rem.size && !hit; r++) {
+            for (let c = rem.col; c < rem.col + rem.size && !hit; c++) {
+              if (res.grid[r]?.[c] === null) hit = true;
+            }
+          }
+          if (hit) pending.push(rem.id);
+        }
+      }
+      chainGrid = res.grid;
+      chainGs   = res.giants;
+    }
 
-    // Giant skill: depends on current ally
-    const curAlly = alliesRef.current[currentAllyIdxRef.current];
-    const b = bossRef.current;
+    syncGrid(chainGrid);
+    syncGiants(chainGs);
+    const primaryColor = explodedGs[0]?.color ?? "red";
+    setBlockBreakEvent({ id: String(Date.now()), items: allCleared.map(([r, c]) => ({ row: r, col: c, color: primaryColor })) });
+
+    const curAllyIdx = currentAllyIdxRef.current;
+    const curAlly    = alliesRef.current[curAllyIdx];
+    const b          = bossRef.current;
+    const gCount     = explodedGs.length;
 
     setTimeout(() => {
       if (curAlly && curAlly.hp > 0) {
         if (curAlly.element === "fire") {
-          // 화염 폭발: ATK × 25
-          const dmg = Math.max(1, Math.floor(curAlly.atk * 25 * elementMult("fire", b.element)) - b.def);
-          damageBoss(dmg, "fire", currentAllyIdxRef.current);
-          addFloat(dmg, "blast");
+          // 불꽃 보충: add red blocks = cleared count
+          const redCount = Math.min(allCleared.length, 15);
+          const curGrid = gridRef.current;
+          const nonRed: [number,number][] = [];
+          for (let r = 0; r < GRID_ROWS; r++)
+            for (let c = 0; c < GRID_COLS; c++) {
+              const cell = curGrid[r][c];
+              if (cell?.kind === "normal" && (cell as NormalBlock).color !== "red")
+                nonRed.push([r, c]);
+            }
+          for (let i = nonRed.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [nonRed[i], nonRed[j]] = [nonRed[j], nonRed[i]];
+          }
+          const toConv = nonRed.slice(0, redCount);
+          if (toConv.length > 0) {
+            const ng = gridRef.current.map(row => [...row]);
+            for (const [r, c] of toConv) ng[r][c] = { kind: "normal", color: "red", level: 1 };
+            syncGrid(ng);
+          }
         } else if (curAlly.element === "water") {
-          // 파도 치유: heal 35% maxHP each
-          healAllAllies(Math.floor(curAlly.maxHp * 0.35));
+          // 파도 치유: 5,000 × giant count
+          healAllAllies(5000 * gCount);
         } else if (curAlly.element === "wind") {
-          // 폭풍 강타: wind damage + count -1
-          const dmg = Math.max(1, Math.floor(curAlly.atk * 20 * elementMult("wind", b.element)) - b.def);
-          damageBoss(dmg, "wind", currentAllyIdxRef.current);
-          const newCount = Math.max(1, bossRef.current.count - 1);
-          syncBoss({ ...bossRef.current, count: newCount });
+          // 폭풍 강타: ATK × 10, once per giant
+          for (let i = 0; i < gCount; i++) {
+            setTimeout(() => {
+              const dmg = Math.max(1, Math.floor(curAlly.atk * 10 * elementMult("wind", b.element)) - b.def);
+              damageBoss(dmg, "wind", curAllyIdx);
+            }, i * 200);
+          }
         }
       }
       setTimeout(() => doBossPhase(), 600);
@@ -1206,18 +1292,58 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const b = bossRef.current;
 
     if (ally.element === "fire") {
-      const dmg = Math.max(1, Math.floor(ally.atk * 12 * elementMult("fire", b.element)) - b.def);
-      setTimeout(() => { damageBoss(dmg, "fire", allyIdx); }, 200);
+      // 삼중 강타: 3 normal attacks
+      const dmg = Math.max(1, Math.floor(ally.atk * 4 * elementMult("fire", b.element)) - b.def);
+      setTimeout(() => damageBoss(dmg, "fire", allyIdx), 200);
+      setTimeout(() => damageBoss(dmg, "fire", allyIdx), 450);
+      setTimeout(() => damageBoss(dmg, "fire", allyIdx), 700);
+    } else if (ally.element === "water") {
+      // 핑크 물결: replace 7 non-pink blocks with pink
+      const g = gridRef.current;
+      const nonPink: [number,number][] = [];
+      for (let r = 0; r < GRID_ROWS; r++)
+        for (let c = 0; c < GRID_COLS; c++) {
+          const cell = g[r][c];
+          if (cell?.kind === "normal" && (cell as NormalBlock).color !== "pink")
+            nonPink.push([r, c]);
+        }
+      for (let i = nonPink.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [nonPink[i], nonPink[j]] = [nonPink[j], nonPink[i]];
+      }
+      const toConv = nonPink.slice(0, 7);
+      if (toConv.length > 0) {
+        const ng = g.map(row => [...row]);
+        for (const [r, c] of toConv) ng[r][c] = { kind: "normal", color: "pink", level: 1 };
+        syncGrid(ng);
+      }
     } else if (ally.element === "wind") {
-      const dmg = Math.max(1, Math.floor(ally.atk * 10 * elementMult("wind", b.element)) - b.def);
-      setTimeout(() => { damageBoss(dmg, "wind", allyIdx); }, 200);
+      // 초록 선풍: replace 10 non-green blocks with green
+      const g = gridRef.current;
+      const nonGreen: [number,number][] = [];
+      for (let r = 0; r < GRID_ROWS; r++)
+        for (let c = 0; c < GRID_COLS; c++) {
+          const cell = g[r][c];
+          if (cell?.kind === "normal" && (cell as NormalBlock).color !== "green")
+            nonGreen.push([r, c]);
+        }
+      for (let i = nonGreen.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [nonGreen[i], nonGreen[j]] = [nonGreen[j], nonGreen[i]];
+      }
+      const toConv = nonGreen.slice(0, 10);
+      if (toConv.length > 0) {
+        const ng = g.map(row => [...row]);
+        for (const [r, c] of toConv) ng[r][c] = { kind: "normal", color: "green", level: 1 };
+        syncGrid(ng);
+      }
     }
 
-    const newGauges = allySkillGaugesRef.current.map((g, i) => i === allyIdx ? 0 : g);
+    const newGauges = allySkillGaugesRef.current.map((g2, i) => i === allyIdx ? 0 : g2);
     allySkillGaugesRef.current = newGauges;
     setAllySkillGauges([...newGauges]);
 
-    setTimeout(() => doBossPhase(), 800);
+    setTimeout(() => doBossPhase(), 900);
   }, [damageBoss, doBossPhase]);
 
   // ─── Reset ────────────────────────────────────────────────────────────────

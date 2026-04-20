@@ -121,39 +121,62 @@ function AnimatedHpBar({
   );
 }
 
-// ─── Boss Skill Chip (appears above boss sprite when skill fires) ─────────────
+// ─── Boss Skill Overlay (full battle area flicker + skill name) ───────────────
 
-function BossSkillChip() {
+function BossSkillOverlay() {
   const { bossSkillEffect } = useGame();
-  const opAnim    = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.6)).current;
-  const [label, setLabel]   = useState("");
-  const prevEffect = useRef("none");
+  const bgAnim    = useRef(new Animated.Value(0)).current;
+  const textAnim  = useRef(new Animated.Value(0)).current;
+  const [label, setLabel] = useState("");
+  const prevEffect  = useRef("none");
+  const loopRef     = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     if (bossSkillEffect !== "none" && bossSkillEffect !== prevEffect.current) {
       prevEffect.current = bossSkillEffect;
       const skill = GRAK_SKILLS.find((sk) => sk.animHint === bossSkillEffect);
-      if (skill) setLabel(`⚡ ${skill.name}`);
-      scaleAnim.setValue(0.6);
-      Animated.parallel([
-        Animated.spring(scaleAnim, { toValue: 1, speed: 30, bounciness: 12, useNativeDriver: true }),
-        Animated.timing(opAnim,    { toValue: 1, duration: 180, useNativeDriver: true }),
-      ]).start();
+      if (skill) setLabel(skill.name);
+      loopRef.current?.stop();
+      textAnim.setValue(0);
+      bgAnim.setValue(0);
+      // 3 rapid flickers then settle into slow pulse
+      Animated.sequence([
+        Animated.timing(bgAnim, { toValue: 0.82, duration: 65, useNativeDriver: true }),
+        Animated.timing(bgAnim, { toValue: 0.08, duration: 65, useNativeDriver: true }),
+        Animated.timing(bgAnim, { toValue: 0.82, duration: 65, useNativeDriver: true }),
+        Animated.timing(bgAnim, { toValue: 0.08, duration: 65, useNativeDriver: true }),
+        Animated.timing(bgAnim, { toValue: 0.70, duration: 65, useNativeDriver: true }),
+        Animated.timing(bgAnim, { toValue: 0.42, duration: 130, useNativeDriver: true }),
+      ]).start(() => {
+        Animated.timing(textAnim, { toValue: 1, duration: 220, useNativeDriver: true }).start();
+        loopRef.current = Animated.loop(Animated.sequence([
+          Animated.timing(bgAnim, { toValue: 0.58, duration: 380, useNativeDriver: true }),
+          Animated.timing(bgAnim, { toValue: 0.30, duration: 380, useNativeDriver: true }),
+        ]));
+        loopRef.current.start();
+      });
     } else if (bossSkillEffect === "none" && prevEffect.current !== "none") {
       prevEffect.current = "none";
-      Animated.timing(opAnim, { toValue: 0, duration: 400, useNativeDriver: true }).start();
+      loopRef.current?.stop();
+      loopRef.current = null;
+      Animated.parallel([
+        Animated.timing(bgAnim,   { toValue: 0, duration: 500, useNativeDriver: true }),
+        Animated.timing(textAnim, { toValue: 0, duration: 280, useNativeDriver: true }),
+      ]).start(() => setLabel(""));
     }
   }, [bossSkillEffect]);
-
-  if (!label) return null;
 
   return (
     <Animated.View
       pointerEvents="none"
-      style={[styles.skillChip, { opacity: opAnim, transform: [{ scale: scaleAnim }] }]}
+      style={[StyleSheet.absoluteFill, styles.skillOverlay, { opacity: bgAnim }]}
     >
-      <Text style={styles.skillChipText}>{label}</Text>
+      <Animated.Text style={[styles.skillOverlayTitle, { opacity: textAnim }]}>
+        {label}
+      </Animated.Text>
+      <Animated.Text style={[styles.skillOverlaySub, { opacity: textAnim }]}>
+        스킬 발동!
+      </Animated.Text>
     </Animated.View>
   );
 }
@@ -528,7 +551,6 @@ export default function BattleArea() {
 
         {/* Boss sprite */}
         <View style={styles.bossCanvas}>
-          <BossSkillChip />
           <PixelBoss bossAnim={bossAnim} bossType={bossType} />
           {/* Enrage red tint overlay on boss sprite */}
           {boss.isEnraged && (
@@ -551,6 +573,9 @@ export default function BattleArea() {
         {/* Boss count display — replaces rage bar */}
         <BossCountDisplay />
       </View>
+
+      {/* Boss skill overlay — full area flicker */}
+      <BossSkillOverlay />
 
       {/* Boss hit flash overlay */}
       <Animated.View
@@ -600,14 +625,30 @@ const styles = StyleSheet.create({
   hpBarFill:    { position: "absolute", left: 0, top: 0, bottom: 0 },
   hpBarText:    { position: "absolute", right: 6, fontSize: 8, color: "#555577", fontWeight: "700" },
   bossCanvas:   { alignItems: "center", justifyContent: "center", position: "relative", width: "100%" },
-  skillChip:    { position: "absolute", top: -4, left: 0, right: 0, alignItems: "center", zIndex: 30 },
-  skillChipText: {
-    fontSize: 11, fontWeight: "900", color: "#7C3AED",
-    backgroundColor: "rgba(240,230,255,0.96)",
-    paddingHorizontal: 14, paddingVertical: 4,
-    borderRadius: 14, borderWidth: 1.5, borderColor: "#C084FC",
-    letterSpacing: 0.5,
-    textShadowColor: "rgba(124,58,237,0.3)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3,
+  skillOverlay: {
+    backgroundColor: "rgba(55,0,90,0.88)",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 40,
+    gap: 6,
+  },
+  skillOverlayTitle: {
+    fontSize: 28,
+    fontWeight: "900",
+    color: "#FFFFFF",
+    letterSpacing: 3,
+    textShadowColor: "#DD44FF",
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 18,
+  },
+  skillOverlaySub: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "rgba(255,180,255,0.9)",
+    letterSpacing: 2.5,
+    textShadowColor: "#AA00CC",
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
   },
   deadOverlay:  { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(255,255,255,0.65)", alignItems: "center", justifyContent: "center" },
   deadText:     { color: "#DC2626", fontWeight: "900", fontSize: 14, letterSpacing: 3 },

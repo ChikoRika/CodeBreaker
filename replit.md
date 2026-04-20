@@ -49,7 +49,7 @@ Home → Dungeon List → Dungeon Move (tile board) → Battle
   - Block discriminated union: normal|obstacle1|obstacle2|giant_part
   - GiantBlock: 별도 배열로 관리 (id,row,col,size,color,element)
   - BattlePhase: PLAYER_TURN→ACTION_PHASE→BOSS_PHASE→CLEANUP_PHASE
-  - `ALLY_DEFS`: fire 아카네 (ATK 2800/DEF 1200/HP 45k, active), water 미유 (ATK 1400/DEF 2800/HP 80k, passive), wind 카제 (ATK 2200/DEF 1600/HP 58k, active)
+  - `ALLY_DEFS`: fire 아카네 (ATK 2800/DEF 1200/HP 45k, active, 삼중강타/불꽃보충), water 미유 (ATK 1400/DEF 2800/HP 80k, active, 핑크물결/파도치유), wind 시즈카 (ATK 2200/DEF 1600/HP 58k, active, 초록선풍/폭풍강타)
   - Boss 그락: HP 300k/ATK 5500/DEF 2500/COUNT 3, 속성 빛
   - 보스 카운트 시스템: 플레이어 1턴 → count-1; count=0 → GRAK_SKILLS[skillIndex] 발동 → reset/cycle
   - GRAK_SKILLS 3스킬: 낙석주의(방해블록2개생성)/대지의울림(전체1500dmg)/속성잠금(red잠금2턴)

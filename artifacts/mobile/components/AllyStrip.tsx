@@ -349,13 +349,6 @@ function Portrait({
             {/* Skill gauge fill — only for active skill allies */}
             {isActive && <WaterFill gauge={skillGauge} color={allyDef.borderColor} />}
 
-            {/* Passive indicator */}
-            {!isActive && (
-              <View style={[styles.passiveIndicator, { borderColor: allyDef.borderColor }]}>
-                <Text style={[styles.passiveText, { color: allyDef.borderColor }]}>패시브</Text>
-              </View>
-            )}
-
             {/* Corner decorations */}
             <View style={[styles.cornerTL, { borderTopColor: allyDef.borderColor, borderLeftColor: allyDef.borderColor }]} />
             <View style={[styles.cornerTR, { borderTopColor: allyDef.borderColor, borderRightColor: allyDef.borderColor }]} />
@@ -403,17 +396,17 @@ function Portrait({
                 <Text style={styles.deadXText}>✕</Text>
               </View>
             )}
+
+            {/* HP bar — inside portrait, bottom */}
+            <View style={[styles.hpBarInside, { backgroundColor: "rgba(0,0,0,0.38)" }]}>
+              <Animated.View style={[styles.hpBarInsideFill, {
+                backgroundColor: hpColor,
+                width: hpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+              }]} />
+              <Text style={styles.hpNumInside}>{isDead ? "전사" : hp.toLocaleString()}</Text>
+            </View>
           </Animated.View>
         </TouchableOpacity>
-
-        {/* HP bar */}
-        <View style={[styles.hpBarWrap, { backgroundColor: "#D8DDEF" }]}>
-          <Animated.View style={[styles.hpBarFill, {
-            backgroundColor: hpColor,
-            width: hpAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-          }]} />
-          <Text style={styles.hpNum}>{isDead ? "전사" : hp.toLocaleString()}</Text>
-        </View>
       </Animated.View>
 
       <SkillInfoModal
@@ -507,7 +500,6 @@ const styles = StyleSheet.create({
   },
   portraitWrap: {
     alignItems: "center",
-    gap: 5,
     position: "relative",
   },
   portraitFrame: {
@@ -541,12 +533,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2, paddingVertical: 1, zIndex: 10,
   },
   giantBadgeText: { fontSize: 9 },
-  passiveIndicator: {
-    position: "absolute", bottom: 26, alignSelf: "center",
-    borderWidth: 1, borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1,
-    backgroundColor: "rgba(255,255,255,0.7)", zIndex: 8,
-  },
-  passiveText: { fontSize: 8, fontWeight: "800" },
   cornerTL: { position: "absolute", top: -1, left: -1,    width: CORNER_SIZE, height: CORNER_SIZE, borderTopWidth: 2.5, borderLeftWidth: 2.5, zIndex: 5 },
   cornerTR: { position: "absolute", top: -1, right: -1,   width: CORNER_SIZE, height: CORNER_SIZE, borderTopWidth: 2.5, borderRightWidth: 2.5, zIndex: 5 },
   cornerBL: { position: "absolute", bottom: -1, left: -1,  width: CORNER_SIZE, height: CORNER_SIZE, borderBottomWidth: 2.5, borderLeftWidth: 2.5, zIndex: 5 },
@@ -557,14 +543,18 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.65)", zIndex: 30,
   },
   deadXText: { color: "#EF4444", fontWeight: "900", fontSize: 28 },
-  hpBarWrap: {
-    width: PORTRAIT_W, height: 12, borderRadius: 6,
-    overflow: "hidden", alignItems: "center", justifyContent: "center",
+  hpBarInside: {
+    position: "absolute", bottom: 0, left: 0, right: 0,
+    height: 14, overflow: "hidden",
+    alignItems: "center", justifyContent: "center",
+    zIndex: 15,
   },
-  hpBarFill: { position: "absolute", left: 0, top: 0, bottom: 0, borderRadius: 6 },
-  hpNum: {
+  hpBarInsideFill: {
+    position: "absolute", left: 0, top: 0, bottom: 0,
+  },
+  hpNumInside: {
     fontSize: 7, fontWeight: "900", color: "#FFFFFF", zIndex: 1, letterSpacing: 0.3,
-    textShadowColor: "rgba(0,0,0,0.5)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2,
+    textShadowColor: "rgba(0,0,0,0.6)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2,
   },
   turnsLeftChip: {
     position: "absolute",
