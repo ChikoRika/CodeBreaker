@@ -11,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import Svg, { Circle, Line, Polygon, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, Line, LinearGradient, Polygon, Rect, Stop, Text as SvgText } from "react-native-svg";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { playDiceRoll, playTileStep } from "@/utils/SoundManager";
@@ -22,108 +22,306 @@ const { width: SW, height: SH } = Dimensions.get("window");
 
 // ─── Tile types ───────────────────────────────────────────────────────────────
 
-type TileType = "start" | "normal" | "battle" | "boss";
+type TileType = "start" | "normal" | "battle" | "boss" | "trap" | "heal";
 
 interface TileInfo {
-  id: number;
-  type: TileType;
-  col: number;
-  row: number;
-  nextIds: number[];
+  id:         number;
+  type:       TileType;
+  col:        number;   // normalized grid column
+  row:        number;   // normalized grid row (0 = top = near boss)
+  nextIds:    number[];
+  isMainPath: boolean;
+  isDeadEnd:  boolean;
 }
 
-// ─── Tile sizing ──────────────────────────────────────────────────────────────
+// ─── Visual config ─────────────────────────────────────────────────────────────
 
-const TILE_W   = 120;
-const TILE_H   = 120;
+const TILE_W   = 78;
+const TILE_H   = 78;
 const TILE_GAP = 14;
 const UNIT     = TILE_W + TILE_GAP;
-const MAP_COLS = 5;
-const MAP_ROWS = 12;
 
-const TILE_COLORS: Record<TileType, { bg: string; border: string; icon: string; label: string }> = {
-  start:  { bg: "#D1FAE5", border: "#10B981", icon: "🏁", label: "START" },
-  normal: { bg: "#EFF6FF", border: "#60A5FA", icon: "",   label: "" },
-  battle: { bg: "#FEF2F2", border: "#F87171", icon: "⚔️", label: "전투" },
-  boss:   { bg: "#F5F3FF", border: "#A855F7", icon: "👹", label: "BOSS" },
+const TILE_CFG: Record<TileType, { bg: string; border: string; icon: string; label: string; labelColor: string }> = {
+  start:  { bg: "#D1FAE5", border: "#10B981", icon: "🏁", label: "시작",    labelColor: "#047857" },
+  normal: { bg: "#EFF6FF", border: "#93C5FD", icon: "",   label: "",        labelColor: "#3B82F6" },
+  battle: { bg: "#FEF2F2", border: "#F87171", icon: "⚔️", label: "전투",    labelColor: "#DC2626" },
+  boss:   { bg: "#F5F3FF", border: "#A855F7", icon: "👹", label: "BOSS",    labelColor: "#7C3AED" },
+  trap:   { bg: "#FFF7ED", border: "#FB923C", icon: "⚡", label: "함정",    labelColor: "#C2410C" },
+  heal:   { bg: "#F0FDF4", border: "#34D399", icon: "💚", label: "회복",    labelColor: "#059669" },
 };
 
-// ─── Board-game map — 15 tiles, 3 fork points ─────────────────────────────────
-//
-// Layout (col=x, row=y; y=0 top, y=11 bottom):
-//
-//        col:  1    2    3
-//  row 0:           [14] BOSS
-//  row 1:           [13]
-//  row 2:      [11] [12]        ← fork 3 branches
-//  row 3:           [10] FORK3
-//  row 4:           [ 9]
-//  row 5:      [ 7] [ 8]        ← fork 2 branches
-//  row 6:           [ 6] FORK2
-//  row 7:           [ 5]
-//  row 8:      [ 3] [ 4]        ← fork 1 branches
-//  row 9:           [ 2] FORK1
-//  row10:           [ 1]
-//  row11:           [ 0] START
+const TILE_NAMES: Record<TileType, string> = {
+  start: "시작", normal: "일반", battle: "일반 전투",
+  boss: "보스 전투", trap: "함정", heal: "회복",
+};
+
+// ─── Dungeon difficulty mapping ───────────────────────────────────────────────
+
+const DUNGEON_DIFF: Record<number, number> = {
+  1: 1, 2: 2, 3: 3, 4: 3, 5: 4, 6: 4, 7: 5, 8: 5, 9: 6, 10: 6,
+};
+
+// ─── Seeded RNG ───────────────────────────────────────────────────────────────
 
 function seededRand(seed: number) {
   let s = seed;
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return (s >>> 0) / 0xFFFFFFFF; };
 }
 
-function generateDungeonMap(seed: number): TileInfo[] {
+// ─── Map generator ───────────────────────────────────────────────────────────
+//
+// Algorithm:
+//  1. Random-walk main path from bottom-center upward (snake-like, 50–100 tiles)
+//  2. Branching: fork points on the main path sprout 2–5 tile side branches
+//     that either loop back to the main path (Loop) or dead-end (Dead-end)
+//  3. Tile types distributed probabilistically; start = tile 0, boss = last main
+
+function generateDungeonMap(seed: number, difficulty: number = 1): TileInfo[] {
   const rand = seededRand(seed);
-  const bt = (): TileType => rand() < 0.6 ? "battle" : "normal";
-  return [
-    { id:  0, type: "start",  col: 2, row: 11, nextIds: [1]     },
-    { id:  1, type: "normal", col: 2, row: 10, nextIds: [2]     },
-    { id:  2, type: "normal", col: 2, row:  9, nextIds: [3, 4]  }, // FORK 1
-    { id:  3, type: bt(),     col: 1, row:  8, nextIds: [5]     }, // L
-    { id:  4, type: bt(),     col: 3, row:  8, nextIds: [5]     }, // R
-    { id:  5, type: "normal", col: 2, row:  7, nextIds: [6]     },
-    { id:  6, type: "normal", col: 2, row:  6, nextIds: [7, 8]  }, // FORK 2
-    { id:  7, type: bt(),     col: 1, row:  5, nextIds: [9]     }, // L
-    { id:  8, type: bt(),     col: 3, row:  5, nextIds: [9]     }, // R
-    { id:  9, type: "normal", col: 2, row:  4, nextIds: [10]    },
-    { id: 10, type: "normal", col: 2, row:  3, nextIds: [11,12] }, // FORK 3
-    { id: 11, type: bt(),     col: 1, row:  2, nextIds: [13]    }, // L
-    { id: 12, type: bt(),     col: 3, row:  2, nextIds: [13]    }, // R
-    { id: 13, type: "normal", col: 2, row:  1, nextIds: [14]    },
-    { id: 14, type: "boss",   col: 2, row:  0, nextIds: []      },
-  ];
+
+  // Target main-path length scales with difficulty
+  const diffRatio = Math.max(0, Math.min(1, (difficulty - 1) / 5));
+  const targetMainLen = Math.round(50 + diffRatio * 50); // 50–100
+
+  const GRID_COLS = 9;
+  const GRID_ROWS = Math.ceil(targetMainLen * 2.2); // generous height
+
+  const posKey = (r: number, c: number) => `${r},${c}`;
+
+  // --- Random walk ---
+  type Pos = { r: number; c: number };
+  const allOccupied = new Set<string>();
+
+  const mainPath: Pos[] = [];
+  let r = GRID_ROWS - 1;
+  let c = Math.floor(GRID_COLS / 2);
+
+  mainPath.push({ r, c });
+  allOccupied.add(posKey(r, c));
+
+  const isWalkValid = (nr: number, nc: number) => {
+    if (nr < 0 || nr >= GRID_ROWS || nc < 0 || nc >= GRID_COLS) return false;
+    if (allOccupied.has(posKey(nr, nc))) return false;
+    // Allow at most 1 occupied neighbour (the one we came from)
+    let adjOccupied = 0;
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      if (allOccupied.has(posKey(nr + dr, nc + dc))) adjOccupied++;
+    }
+    return adjOccupied <= 1;
+  };
+
+  while (mainPath.length < targetMainLen) {
+    const rnd = rand();
+    // Weighted candidate directions: strongly prefer UP
+    const candidates: [number, number][] = rnd < 0.62
+      ? [[-1, 0], [0, -1], [0, 1], [1, 0]]  // up first
+      : rnd < 0.82
+      ? [[0, -1], [0, 1], [-1, 0], [1, 0]]  // horizontal first
+      : [[0, 1], [0, -1], [-1, 0], [1, 0]]; // right first
+
+    let moved = false;
+    for (const [dr, dc] of candidates) {
+      const nr = r + dr, nc = c + dc;
+      if (isWalkValid(nr, nc)) {
+        r = nr; c = nc;
+        mainPath.push({ r, c });
+        allOccupied.add(posKey(r, c));
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) break; // completely boxed in
+  }
+
+  // Normalize so top-left of bounding box = (0, 0)
+  const minR = Math.min(...mainPath.map(p => p.r));
+  const minC = Math.min(...mainPath.map(p => p.c));
+
+  const norm = (p: Pos) => ({ r: p.r - minR, c: p.c - minC });
+
+  // --- Assign tile types for main path ---
+  const tiles: TileInfo[] = [];
+  let nextId = 0;
+
+  const makeTileType = (isFirst: boolean, isLast: boolean): TileType => {
+    if (isFirst) return "start";
+    if (isLast) return "boss";
+    const roll = rand();
+    if (roll < 0.22) return "battle";
+    if (roll < 0.33) return "trap";
+    if (roll < 0.44) return "heal";
+    return "normal";
+  };
+
+  for (let i = 0; i < mainPath.length; i++) {
+    const np = norm(mainPath[i]);
+    tiles.push({
+      id:         nextId++,
+      type:       makeTileType(i === 0, i === mainPath.length - 1),
+      row:        np.r,
+      col:        np.c,
+      nextIds:    i < mainPath.length - 1 ? [i + 1] : [],
+      isMainPath: true,
+      isDeadEnd:  false,
+    });
+  }
+
+  // Position lookup for adjacency checks when building branches
+  const posToId = new Map<string, number>();
+  tiles.forEach(t => posToId.set(posKey(t.row + minR, t.col + minC), t.id));
+
+  // --- Branching ---
+  const maxBranches = 3 + Math.floor(rand() * (4 + Math.floor(diffRatio * 3)));
+  const usedParents = new Set<number>();
+
+  // Shuffle candidate parent indices (avoid first/last 5)
+  const parentCandidates = Array.from(
+    { length: Math.max(0, mainPath.length - 10) }, (_, i) => i + 5
+  );
+  for (let i = parentCandidates.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [parentCandidates[i], parentCandidates[j]] = [parentCandidates[j], parentCandidates[i]];
+  }
+
+  let branchCount = 0;
+
+  for (const parentIdx of parentCandidates) {
+    if (branchCount >= maxBranches) break;
+    if (usedParents.has(parentIdx)) continue;
+
+    const parent = tiles[parentIdx];
+    const parentR = parent.row + minR;
+    const parentC = parent.col + minC;
+    const branchLen = 2 + Math.floor(rand() * 4); // 2–5 cells
+    const isLoop = rand() < 0.45;
+
+    // Try each direction for the first branch cell
+    const startDirs: [number, number][] = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+    for (let i = startDirs.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [startDirs[i], startDirs[j]] = [startDirs[j], startDirs[i]];
+    }
+
+    let branchCells: [number, number][] = [];
+    let loopTargetId = -1;
+
+    for (const [ddr, ddc] of startDirs) {
+      const sr = parentR + ddr, sc = parentC + ddc;
+      if (sr < 0 || sr >= GRID_ROWS || sc < 0 || sc >= GRID_COLS) continue;
+      if (posToId.has(posKey(sr, sc))) continue;
+
+      const cells: [number, number][] = [[sr, sc]];
+      const localOccupied = new Set<string>([posKey(parentR, parentC), posKey(sr, sc)]);
+
+      let cr = sr, cc = sc;
+      for (let step = 1; step < branchLen; step++) {
+        const nexts: [number, number][] = [];
+        for (const [dr2, dc2] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+          const nr2 = cr + dr2, nc2 = cc + dc2;
+          if (nr2 < 0 || nr2 >= GRID_ROWS || nc2 < 0 || nc2 >= GRID_COLS) continue;
+          const k2 = posKey(nr2, nc2);
+          if (posToId.has(k2) || localOccupied.has(k2)) continue;
+          nexts.push([nr2, nc2]);
+        }
+        if (nexts.length === 0) break;
+        const [nr2, nc2] = nexts[Math.floor(rand() * nexts.length)];
+        cells.push([nr2, nc2]);
+        localOccupied.add(posKey(nr2, nc2));
+        cr = nr2; cc = nc2;
+      }
+
+      if (cells.length < 2) continue;
+      branchCells = cells;
+
+      // Check for loop-back target adjacent to last branch cell
+      if (isLoop) {
+        const [lr, lc] = cells[cells.length - 1];
+        for (const [ldr, ldc] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+          const ar = lr + ldr, ac = lc + ldc;
+          const tid = posToId.get(posKey(ar, ac));
+          if (tid !== undefined) {
+            const t = tiles[tid];
+            if (t?.isMainPath && tid > parentIdx + 2 && tid < mainPath.length - 2) {
+              loopTargetId = tid;
+              break;
+            }
+          }
+        }
+      }
+      break;
+    }
+
+    if (branchCells.length < 2) continue;
+
+    usedParents.add(parentIdx);
+    branchCount++;
+
+    const branchStartInArray = tiles.length;
+
+    for (let i = 0; i < branchCells.length; i++) {
+      const [br, bc] = branchCells[i];
+      const roll = rand();
+      const type: TileType = roll < 0.35 ? "battle" : roll < 0.55 ? "trap" : roll < 0.70 ? "heal" : "normal";
+      const id = nextId++;
+      posToId.set(posKey(br, bc), id);
+      tiles.push({
+        id,
+        type,
+        row: br - minR,
+        col: bc - minC,
+        nextIds:    [],
+        isMainPath: false,
+        isDeadEnd:  i === branchCells.length - 1 && loopTargetId < 0,
+      });
+    }
+
+    // Fork: parent → original next AND → first branch tile
+    tiles[parentIdx].nextIds.push(tiles[branchStartInArray].id);
+
+    // Chain branch tiles
+    for (let i = 0; i < branchCells.length - 1; i++) {
+      tiles[branchStartInArray + i].nextIds = [tiles[branchStartInArray + i + 1].id];
+    }
+
+    // Last branch: loop or dead-end
+    const lastBranchTile = tiles[branchStartInArray + branchCells.length - 1];
+    if (loopTargetId >= 0) {
+      lastBranchTile.nextIds = [loopTargetId];
+      lastBranchTile.isDeadEnd = false;
+    }
+  }
+
+  return tiles;
 }
 
-function tileCenter(tile: TileInfo) {
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function tilePixelCenter(tile: TileInfo) {
   return {
     x: tile.col * UNIT + TILE_W / 2,
     y: tile.row * UNIT + TILE_H / 2,
   };
 }
 
-const MAP_W = MAP_COLS * UNIT;
-const MAP_H = MAP_ROWS * UNIT;
-
-// ─── Arrow direction between two points ───────────────────────────────────────
-
 function arrowhead(ax: number, ay: number, bx: number, by: number) {
-  const dx  = bx - ax;
-  const dy  = by - ay;
+  const dx = bx - ax, dy = by - ay;
   const len = Math.sqrt(dx * dx + dy * dy);
   if (len < 1) return null;
   const ux = dx / len, uy = dy / len;
   const px = -uy,      py = ux;
-  const tx = ax + ux * len * 0.65;
-  const ty = ay + uy * len * 0.65;
-  const sz = 8;
+  const tx = ax + ux * len * 0.62;
+  const ty = ay + uy * len * 0.62;
+  const sz = 7;
   return {
-    points: `${tx - ux*sz*1.5 + px*sz},${ty - uy*sz*1.5 + py*sz} ${tx + ux*sz},${ty + uy*sz} ${tx - ux*sz*1.5 - px*sz},${ty - uy*sz*1.5 - py*sz}`,
+    points: [
+      `${tx - ux * sz * 1.4 + px * sz},${ty - uy * sz * 1.4 + py * sz}`,
+      `${tx + ux * sz},${ty + uy * sz}`,
+      `${tx - ux * sz * 1.4 - px * sz},${ty - uy * sz * 1.4 - py * sz}`,
+    ].join(" "),
   };
 }
 
-// ─── TileMap (SVG) ────────────────────────────────────────────────────────────
-
-// Fork tile IDs (for visual marking)
-const FORK_IDS = new Set([2, 6, 10]);
+// ─── TileMap (SVG) ─────────────────────────────────────────────────────────────
 
 function TileMap({
   tiles, playerTileId, visitedIds,
@@ -135,26 +333,40 @@ function TileMap({
   const tileById: Record<number, TileInfo> = {};
   tiles.forEach((t) => (tileById[t.id] = t));
 
+  const maxCol = Math.max(...tiles.map(t => t.col));
+  const maxRow = Math.max(...tiles.map(t => t.row));
+  const MAP_W = (maxCol + 1) * UNIT + 8;
+  const MAP_H = (maxRow + 1) * UNIT + 8;
+
   return (
     <Svg width={MAP_W} height={MAP_H}>
-      {/* Gradient background */}
-      <Rect x={0} y={0} width={MAP_W} height={MAP_H} fill="#F0F4FF" />
+      <Defs>
+        <LinearGradient id="mapBg" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#E8EEFF" />
+          <Stop offset="1" stopColor="#F5F0FF" />
+        </LinearGradient>
+      </Defs>
+      <Rect x={0} y={0} width={MAP_W} height={MAP_H} fill="url(#mapBg)" />
 
       {/* Path connections */}
       {tiles.map((tile) =>
         tile.nextIds.map((nid) => {
           const b = tileById[nid];
           if (!b) return null;
-          const a   = tileCenter(tile);
-          const bC  = tileCenter(b);
-          const isFork   = tile.nextIds.length > 1;
-          const lineColor = isFork ? "#A855F7" : "#60A5FA";
-          const shadowCol = isFork ? "#E9D5FF" : "#DBEAFE";
+          const a  = tilePixelCenter(tile);
+          const bC = tilePixelCenter(b);
+          const isFork = tile.nextIds.length > 1;
+          const isLoop = !tile.isMainPath || !b.isMainPath;
+          const lineColor = isLoop ? "#F97316" : isFork ? "#A855F7" : "#60A5FA";
+          const shadowCol = isLoop ? "#FED7AA" : isFork ? "#E9D5FF" : "#DBEAFE";
           const arrow = arrowhead(a.x, a.y, bC.x, bC.y);
           return (
             <React.Fragment key={`conn-${tile.id}-${nid}`}>
-              <Line x1={a.x} y1={a.y} x2={bC.x} y2={bC.y} stroke={shadowCol} strokeWidth={14} strokeLinecap="round" />
-              <Line x1={a.x} y1={a.y} x2={bC.x} y2={bC.y} stroke={lineColor} strokeWidth={5} strokeLinecap="round" strokeDasharray={isFork ? "10 6" : undefined} />
+              <Line x1={a.x} y1={a.y} x2={bC.x} y2={bC.y}
+                stroke={shadowCol} strokeWidth={13} strokeLinecap="round" />
+              <Line x1={a.x} y1={a.y} x2={bC.x} y2={bC.y}
+                stroke={lineColor} strokeWidth={4} strokeLinecap="round"
+                strokeDasharray={isFork || isLoop ? "9 5" : undefined} />
               {arrow && <Polygon points={arrow.points} fill={lineColor} />}
             </React.Fragment>
           );
@@ -163,59 +375,65 @@ function TileMap({
 
       {/* Tiles */}
       {tiles.map((tile) => {
-        const c        = TILE_COLORS[tile.type];
+        const cfg      = TILE_CFG[tile.type];
         const cx       = tile.col * UNIT + TILE_W / 2;
         const cy       = tile.row * UNIT + TILE_H / 2;
         const x        = tile.col * UNIT;
         const y        = tile.row * UNIT;
         const isPlayer = tile.id === playerTileId;
         const visited  = visitedIds.has(tile.id);
-        const isFork   = FORK_IDS.has(tile.id);
-        const r        = 16;
+        const isFork   = tile.nextIds.length > 1;
+        const rx       = 14;
+        const reveal   = visited || tile.id === 0 || isPlayer;
 
         return (
           <React.Fragment key={`tile-${tile.id}`}>
-            {/* Shadow */}
-            <Rect x={x + 3} y={y + 5} width={TILE_W} height={TILE_H} rx={r} fill="#00000018" />
-            {/* Tile */}
+            {/* Drop shadow */}
+            <Rect x={x + 3} y={y + 5} width={TILE_W} height={TILE_H} rx={rx} fill="#00000014" />
+            {/* Main tile */}
             <Rect
-              x={x} y={y} width={TILE_W} height={TILE_H} rx={r}
-              fill={visited || tile.id === 0 ? c.bg : "#FFFFFF"}
-              stroke={isPlayer ? "#FBBF24" : isFork ? "#A855F7" : c.border}
-              strokeWidth={isPlayer ? 5 : isFork ? 3.5 : 2}
+              x={x} y={y} width={TILE_W} height={TILE_H} rx={rx}
+              fill={reveal ? cfg.bg : "#F8FAFF"}
+              stroke={isPlayer ? "#FBBF24" : isFork ? "#A855F7" : cfg.border}
+              strokeWidth={isPlayer ? 5 : isFork ? 3 : 1.8}
             />
-            {/* Fork glow */}
+            {/* Fork glow ring */}
             {isFork && !isPlayer && (
-              <Rect x={x - 4} y={y - 4} width={TILE_W + 8} height={TILE_H + 8} rx={r + 4}
-                fill="none" stroke="#C084FC" strokeWidth={1.5} opacity={0.5} />
+              <Rect x={x - 3} y={y - 3} width={TILE_W + 6} height={TILE_H + 6} rx={rx + 3}
+                fill="none" stroke="#C084FC" strokeWidth={1.5} opacity={0.45} />
             )}
             {/* Player halo */}
             {isPlayer && (
-              <Rect x={x - 6} y={y - 6} width={TILE_W + 12} height={TILE_H + 12} rx={r + 6}
-                fill="none" stroke="#FBBF24" strokeWidth={2.5} opacity={0.6} />
+              <Rect x={x - 5} y={y - 5} width={TILE_W + 10} height={TILE_H + 10} rx={rx + 5}
+                fill="none" stroke="#FBBF24" strokeWidth={2.5} opacity={0.65} />
             )}
-            {/* Number */}
-            <SvgText x={cx} y={y + 20} textAnchor="middle" fontSize={11} fontWeight="600" fill={visited ? "#94A3B8" : "#CBD5E1"}>
-              {`#${tile.id + 1}`}
-            </SvgText>
-            {/* Fork badge */}
-            {isFork && (
-              <SvgText x={cx} y={y + TILE_H - 14} textAnchor="middle" fontSize={9} fontWeight="800" fill="#A855F7">
-                갈림길
-              </SvgText>
+            {/* Dead-end badge */}
+            {tile.isDeadEnd && reveal && (
+              <SvgText x={cx} y={y + 12} textAnchor="middle" fontSize={9} fontWeight="700" fill="#94A3B8">막다른 길</SvgText>
             )}
-            {/* Icon */}
-            {visited || tile.id === 0 || isPlayer ? (
-              <SvgText x={cx} y={cy + 10} textAnchor="middle" fontSize={isFork ? 28 : 38}>
-                {tile.type === "start" ? "🏁" : tile.type === "boss" ? "👹" : tile.type === "battle" ? "⚔️" : isFork ? "🔀" : ""}
-              </SvgText>
+            {/* Loop badge on last branch tile */}
+            {!tile.isMainPath && !tile.isDeadEnd && tile.nextIds.length > 0 && reveal && (
+              <SvgText x={cx} y={y + 12} textAnchor="middle" fontSize={9} fontWeight="700" fill="#F97316">루프</SvgText>
+            )}
+            {/* Fork label */}
+            {isFork && reveal && (
+              <SvgText x={cx} y={y + TILE_H - 10} textAnchor="middle" fontSize={9} fontWeight="800" fill="#A855F7">갈림길</SvgText>
+            )}
+            {/* Icon / ? */}
+            {reveal ? (
+              cfg.icon !== "" ? (
+                <SvgText x={cx} y={cy + 11} textAnchor="middle" fontSize={32}>{cfg.icon}</SvgText>
+              ) : isFork ? (
+                <SvgText x={cx} y={cy + 11} textAnchor="middle" fontSize={26}>🔀</SvgText>
+              ) : null
             ) : (
-              <SvgText x={cx} y={cy + 14} textAnchor="middle" fontSize={38} fontWeight="900" fill="#CBD5E1">{"?"}</SvgText>
+              <SvgText x={cx} y={cy + 13} textAnchor="middle" fontSize={30} fill="#CBD5E1" fontWeight="900">?</SvgText>
             )}
-            {/* Label */}
-            {(visited || tile.id === 0) && c.label !== "" && (
-              <SvgText x={cx} y={y + TILE_H - 30} textAnchor="middle" fontSize={11} fontWeight="800" fill={c.border}>
-                {c.label}
+            {/* Label text */}
+            {reveal && cfg.label !== "" && (
+              <SvgText x={cx} y={y + TILE_H - (isFork ? 22 : 12)} textAnchor="middle"
+                fontSize={10} fontWeight="800" fill={cfg.labelColor}>
+                {cfg.label}
               </SvgText>
             )}
           </React.Fragment>
@@ -230,9 +448,9 @@ function TileMap({
         const cy = pt.row * UNIT + TILE_H / 2;
         return (
           <>
-            <Circle cx={cx} cy={cy} r={18} fill="#FEF9C3" opacity={0.7} />
+            <Circle cx={cx} cy={cy} r={17} fill="#FEF9C3" opacity={0.75} />
             <Circle cx={cx} cy={cy} r={11} fill="#FBBF24" />
-            <Circle cx={cx} cy={cy} r={5}  fill="#1A2A4A" />
+            <Circle cx={cx} cy={cy} r={5} fill="#1A2A4A" />
             <Circle cx={cx - 2.5} cy={cy - 2.5} r={2} fill="#FFFFFF" opacity={0.65} />
           </>
         );
@@ -241,28 +459,28 @@ function TileMap({
   );
 }
 
-// ─── Dice face with rolling animation ────────────────────────────────────────
+// ─── Dice face ─────────────────────────────────────────────────────────────────
 
 const DICE_FACES = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
 
 function DiceFace({ value, rolling }: { value: number; rolling: boolean }) {
-  const scale    = useRef(new Animated.Value(1)).current;
-  const rotateZ  = useRef(new Animated.Value(0)).current;
-  const bounceY  = useRef(new Animated.Value(0)).current;
-  const loopRef  = useRef<Animated.CompositeAnimation | null>(null);
+  const scale   = useRef(new Animated.Value(1)).current;
+  const rotateZ = useRef(new Animated.Value(0)).current;
+  const bounceY = useRef(new Animated.Value(0)).current;
+  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     if (rolling) {
       loopRef.current = Animated.loop(
         Animated.parallel([
           Animated.sequence([
-            Animated.timing(scale, { toValue: 1.5, duration: 90, useNativeDriver: true, easing: Easing.out(Easing.quad) }),
-            Animated.timing(scale, { toValue: 0.8, duration: 90, useNativeDriver: true, easing: Easing.in(Easing.quad) }),
+            Animated.timing(scale,   { toValue: 1.5,  duration: 90,  useNativeDriver: true, easing: Easing.out(Easing.quad) }),
+            Animated.timing(scale,   { toValue: 0.85, duration: 90,  useNativeDriver: true, easing: Easing.in(Easing.quad) }),
           ]),
-          Animated.timing(rotateZ, { toValue: 360, duration: 200, useNativeDriver: true, easing: Easing.linear }),
+          Animated.timing(rotateZ,   { toValue: 360,  duration: 200, useNativeDriver: true, easing: Easing.linear }),
           Animated.sequence([
-            Animated.timing(bounceY, { toValue: -10, duration: 90, useNativeDriver: true }),
-            Animated.timing(bounceY, { toValue: 4, duration: 90, useNativeDriver: true }),
+            Animated.timing(bounceY, { toValue: -10,  duration: 90,  useNativeDriver: true }),
+            Animated.timing(bounceY, { toValue: 4,    duration: 90,  useNativeDriver: true }),
           ]),
         ])
       );
@@ -277,29 +495,150 @@ function DiceFace({ value, rolling }: { value: number; rolling: boolean }) {
   }, [rolling]);
 
   const rotation = rotateZ.interpolate({ inputRange: [0, 360], outputRange: ["0deg", "360deg"] });
-
   return (
-    <Animated.Text style={[diceStyles.face, {
-      transform: [{ scale }, { rotate: rotation }, { translateY: bounceY }],
-    }]}>
+    <Animated.Text style={[ds.face, { transform: [{ scale }, { rotate: rotation }, { translateY: bounceY }] }]}>
       {rolling ? "🎲" : value > 0 ? DICE_FACES[value] : "🎲"}
     </Animated.Text>
   );
 }
+const ds = StyleSheet.create({ face: { fontSize: 50 } });
 
-const diceStyles = StyleSheet.create({
-  face: { fontSize: 50 },
+// ─── Tile effect modal ─────────────────────────────────────────────────────────
+
+function TileEffectModal({
+  tileType, onEnter, onClose,
+}: {
+  tileType: TileType;
+  onEnter?: () => void;
+  onClose: () => void;
+}) {
+  const configs: Record<TileType, { icon: string; title: string; body: string; btnLabel: string; btnColor: string }> = {
+    start:  { icon: "🏁", title: "시작 지점",        body: "모험의 출발점입니다.",                     btnLabel: "확인",         btnColor: "#10B981" },
+    normal: { icon: "🌿", title: "일반 타일",         body: "평화로운 지점입니다. 계속 전진하세요!",    btnLabel: "확인",         btnColor: "#60A5FA" },
+    battle: { icon: "⚔️", title: "일반 전투!",        body: "일반 적이 나타났습니다! 전투 씬으로 입장합니다.", btnLabel: "전투 시작!", btnColor: "#EF4444" },
+    boss:   { icon: "👹", title: "보스 전투!",        body: "강력한 보스가 기다리고 있습니다!",          btnLabel: "도전!",        btnColor: "#A855F7" },
+    trap:   { icon: "⚡", title: "함정 타일!",        body: "아군 유닛 전체의 체력이 20% 감소합니다!",  btnLabel: "계속",         btnColor: "#F97316" },
+    heal:   { icon: "💚", title: "회복 타일",         body: "아군 유닛 전체의 체력이 15% 회복됩니다!", btnLabel: "감사합니다",   btnColor: "#10B981" },
+  };
+  const cfg = configs[tileType];
+  const needsEnter = tileType === "battle" || tileType === "boss";
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={ms.overlay}>
+        <View style={ms.card}>
+          <Text style={ms.icon}>{cfg.icon}</Text>
+          <Text style={ms.title}>{cfg.title}</Text>
+          <Text style={ms.body}>{cfg.body}</Text>
+          <View style={ms.btnRow}>
+            {needsEnter && (
+              <TouchableOpacity style={ms.closeBtn} onPress={onClose} activeOpacity={0.8}>
+                <Text style={ms.closeTxt}>취소</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={[ms.enterBtn, { backgroundColor: cfg.btnColor, flex: needsEnter ? 1 : undefined, minWidth: needsEnter ? undefined : 120 }]}
+              onPress={needsEnter ? onEnter : onClose}
+              activeOpacity={0.8}
+            >
+              <Text style={ms.enterTxt}>{cfg.btnLabel}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+const ms = StyleSheet.create({
+  overlay:  { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "center", alignItems: "center", padding: 28 },
+  card:     { width: "100%", maxWidth: 320, backgroundColor: "#FFF", borderRadius: 24, padding: 24, alignItems: "center", gap: 10 },
+  icon:     { fontSize: 54 },
+  title:    { fontSize: 20, fontWeight: "900", color: "#1A1A3E", textAlign: "center" },
+  body:     { fontSize: 14, color: "#556677", textAlign: "center", lineHeight: 20 },
+  btnRow:   { flexDirection: "row", gap: 10, marginTop: 6, width: "100%" },
+  closeBtn: { flex: 1, paddingVertical: 13, borderRadius: 14, backgroundColor: "#F0F2F8", alignItems: "center" },
+  closeTxt: { fontWeight: "700", color: "#556677", fontSize: 14 },
+  enterBtn: { paddingVertical: 13, borderRadius: 14, alignItems: "center" },
+  enterTxt: { fontWeight: "900", color: "#FFF", fontSize: 14 },
 });
 
-// ─── Dungeon Move Screen ──────────────────────────────────────────────────────
+// ─── Fork choice modal ─────────────────────────────────────────────────────────
 
-const MIN_ZOOM = 0.3;
-const MAX_ZOOM = 1.5;
-const INIT_ZOOM = 0.68;
+function ForkModal({ choices, tileById, onChoose }: {
+  choices: number[];
+  tileById: Record<number, TileInfo>;
+  onChoose: (id: number) => void;
+}) {
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => {}}>
+      <View style={fs.overlay}>
+        <View style={fs.card}>
+          <Text style={fs.title}>🔀 갈림길</Text>
+          <Text style={fs.sub}>어느 경로로 이동하시겠습니까?</Text>
+          {choices.map((id, i) => {
+            const t = tileById[id];
+            if (!t) return null;
+            const cfg = TILE_CFG[t.type];
+            return (
+              <TouchableOpacity key={id} style={[fs.choice, { borderColor: cfg.border }]} onPress={() => onChoose(id)} activeOpacity={0.8}>
+                <Text style={fs.choiceIcon}>{cfg.icon || "🔀"}</Text>
+                <View style={fs.choiceInfo}>
+                  <Text style={[fs.choiceName, { color: cfg.labelColor }]}>{TILE_NAMES[t.type]}</Text>
+                  <Text style={fs.choiceSub}>{t.isMainPath ? "메인 경로" : t.isDeadEnd ? "막다른 길" : "갈림길"}</Text>
+                </View>
+                <Text style={fs.arrow}>→</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+const fs = StyleSheet.create({
+  overlay:    { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end" },
+  card:       { backgroundColor: "#FFF", borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 24, paddingBottom: 36, gap: 12 },
+  title:      { fontSize: 22, fontWeight: "900", color: "#1A1A3E", textAlign: "center" },
+  sub:        { fontSize: 13, color: "#7788AA", textAlign: "center", marginBottom: 4 },
+  choice:     { flexDirection: "row", alignItems: "center", borderWidth: 2, borderRadius: 16, padding: 14, gap: 12, backgroundColor: "#FAFBFF" },
+  choiceIcon: { fontSize: 28 },
+  choiceInfo: { flex: 1 },
+  choiceName: { fontSize: 16, fontWeight: "900" },
+  choiceSub:  { fontSize: 12, color: "#94A3B8", fontWeight: "600", marginTop: 2 },
+  arrow:      { fontSize: 18, color: "#94A3B8", fontWeight: "700" },
+});
 
-// How much margin from the left/top edge when centering player
-const EDGE_MARGIN_X = TILE_W * 0.35;
-const EDGE_MARGIN_Y = TILE_H * 0.35;
+// ─── Dice reveal modal ─────────────────────────────────────────────────────────
+
+function DiceRevealModal({ value, onConfirm }: { value: number; onConfirm: () => void }) {
+  return (
+    <Modal visible transparent animationType="fade">
+      <View style={drs.overlay}>
+        <View style={drs.card}>
+          <Text style={drs.num}>{DICE_FACES[value]}</Text>
+          <Text style={drs.label}>{value}칸 이동!</Text>
+          <TouchableOpacity style={drs.btn} onPress={onConfirm} activeOpacity={0.85}>
+            <Text style={drs.btnTxt}>이동 시작 →</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+const drs = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "center", alignItems: "center" },
+  card:    { backgroundColor: "#FFF", borderRadius: 24, padding: 32, alignItems: "center", gap: 14, minWidth: 200 },
+  num:     { fontSize: 72 },
+  label:   { fontSize: 22, fontWeight: "900", color: "#1A1A3E" },
+  btn:     { backgroundColor: "#6C3AED", borderRadius: 16, paddingHorizontal: 32, paddingVertical: 14 },
+  btnTxt:  { color: "#FFF", fontWeight: "900", fontSize: 16 },
+});
+
+// ─── Main screen ──────────────────────────────────────────────────────────────
+
+const MIN_ZOOM  = 0.25;
+const MAX_ZOOM  = 1.6;
+const INIT_ZOOM = 0.72;
 
 function DungeonMoveScreenInner() {
   const insets    = useSafeAreaInsets();
@@ -308,22 +647,22 @@ function DungeonMoveScreenInner() {
   const topPad    = Platform.OS === "web" ? 44 : insets.top;
   const botPad    = Platform.OS === "web" ? 24 : insets.bottom;
 
-  const tiles    = useMemo(() => generateDungeonMap(dungeonId * 42 + 7), [dungeonId]);
+  const difficulty = DUNGEON_DIFF[dungeonId] ?? 1;
+
+  const tiles = useMemo(() => generateDungeonMap(dungeonId * 42 + 7, difficulty), [dungeonId, difficulty]);
   const tileById = useMemo(() => {
     const m: Record<number, TileInfo> = {};
     tiles.forEach((t) => (m[t.id] = t));
     return m;
   }, [tiles]);
 
-  // Restore position from battle return, default 0
+  // Main path tile count (for progress display)
+  const mainPathLen = useMemo(() => tiles.filter(t => t.isMainPath).length, [tiles]);
+
   const initTileId = Number(params.returnTileId ?? 0);
 
   const [playerTileId, setPlayerTileId] = useState(initTileId);
-  const [visitedIds,   setVisitedIds]   = useState<Set<number>>(new Set(
-    initTileId > 0
-      ? Array.from({ length: initTileId + 1 }, (_, i) => i)
-      : [0]
-  ));
+  const [visitedIds,   setVisitedIds]   = useState<Set<number>>(() => new Set([0, initTileId]));
   const [diceVal,        setDiceVal]        = useState(0);
   const [rolling,        setRolling]        = useState(false);
   const [isMoving,       setIsMoving]       = useState(false);
@@ -332,9 +671,9 @@ function DungeonMoveScreenInner() {
   const [forkChoices,    setForkChoices]    = useState<number[]>([]);
   const [showDiceReveal, setShowDiceReveal] = useState(false);
   const [pendingDice,    setPendingDice]    = useState(0);
-  const [showTileEffect, setShowTileEffect] = useState<{ type: TileType; tileId: number } | null>(null);
+  const [tileEffect,     setTileEffect]     = useState<TileType | null>(null);
 
-  // ─── Pan/zoom state — track raw values in refs for reliable drag ─────────
+  // ─── Pan/zoom ────────────────────────────────────────────────────────────────
 
   const [zoom,    setZoom]    = useState(INIT_ZOOM);
   const panX      = useRef(new Animated.Value(0)).current;
@@ -343,7 +682,6 @@ function DungeonMoveScreenInner() {
   const panYValue = useRef(0);
   const zoomRef   = useRef(zoom);
 
-  // Keep refs in sync
   useEffect(() => { zoomRef.current = zoom; }, [zoom]);
   useEffect(() => {
     const idX = panX.addListener(({ value }) => { panXValue.current = value; });
@@ -351,39 +689,31 @@ function DungeonMoveScreenInner() {
     return () => { panX.removeListener(idX); panY.removeListener(idY); };
   }, []);
 
-  // Map viewport: screen minus header + safe insets (~54px) and bottom panel (~150px)
-  const mapViewH = Math.max(300, SH - topPad - 54 - 150 - botPad);
-  const mapViewW = Math.min(SW, 420); // conservative mobile width
+  const mapViewH = Math.max(300, SH - topPad - 54 - 154 - botPad);
+  const mapViewW = Math.min(SW, 420);
+
+  const maxCol = useMemo(() => Math.max(...tiles.map(t => t.col)), [tiles]);
+  const maxRow = useMemo(() => Math.max(...tiles.map(t => t.row)), [tiles]);
+  const MAP_W  = (maxCol + 1) * UNIT + 8;
+  const MAP_H  = (maxRow + 1) * UNIT + 8;
 
   const clampPan = (x: number, y: number, z: number) => {
-    const mapW  = MAP_W * z;
-    const mapH  = MAP_H * z;
-    const minX  = Math.min(0, mapViewW - mapW);
-    const minY  = Math.min(0, mapViewH - mapH);
+    const mapW = MAP_W * z, mapH = MAP_H * z;
     return {
-      x: Math.max(minX, Math.min(0, x)),
-      y: Math.max(minY, Math.min(0, y)),
+      x: Math.max(Math.min(0, mapViewW - mapW), Math.min(0, x)),
+      y: Math.max(Math.min(0, mapViewH - mapH), Math.min(0, y)),
     };
   };
 
   const lastPan = useRef({ x: 0, y: 0 });
-
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder:        () => true,
-      onMoveShouldSetPanResponder:         (_, gs) => Math.abs(gs.dx) > 3 || Math.abs(gs.dy) > 3,
-      onPanResponderGrant: () => {
-        // Use tracked ref values — not __getValue()
-        lastPan.current = { x: panXValue.current, y: panYValue.current };
-      },
-      onPanResponderMove: (_, gs) => {
-        const { x, y } = clampPan(
-          lastPan.current.x + gs.dx,
-          lastPan.current.y + gs.dy,
-          zoomRef.current,
-        );
-        panX.setValue(x);
-        panY.setValue(y);
+      onStartShouldSetPanResponder:  () => true,
+      onMoveShouldSetPanResponder:   (_, gs) => Math.abs(gs.dx) > 3 || Math.abs(gs.dy) > 3,
+      onPanResponderGrant: () => { lastPan.current = { x: panXValue.current, y: panYValue.current }; },
+      onPanResponderMove:  (_, gs) => {
+        const { x, y } = clampPan(lastPan.current.x + gs.dx, lastPan.current.y + gs.dy, zoomRef.current);
+        panX.setValue(x); panY.setValue(y);
       },
       onPanResponderRelease: () => {},
     })
@@ -393,52 +723,39 @@ function DungeonMoveScreenInner() {
     setZoom((prev) => {
       const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev + delta));
       const { x, y } = clampPan(panXValue.current, panYValue.current, next);
-      panX.setValue(x);
-      panY.setValue(y);
+      panX.setValue(x); panY.setValue(y);
       return next;
     });
   };
-
-  // ─── Center on player — tile appears in center of viewport ─────────────────
 
   const centerOnPlayer = useCallback((tileId: number, z: number = zoomRef.current) => {
     const tile = tileById[tileId];
     if (!tile) return;
     const tileCx = (tile.col * UNIT + TILE_W / 2) * z;
     const tileCy = (tile.row * UNIT + TILE_H / 2) * z;
-    // Center tile in viewport
-    const targetX = mapViewW / 2 - tileCx;
-    const targetY = mapViewH / 2 - tileCy;
-    const { x, y } = clampPan(targetX, targetY, z);
+    const { x, y } = clampPan(mapViewW / 2 - tileCx, mapViewH / 2 - tileCy, z);
     Animated.parallel([
       Animated.spring(panX, { toValue: x, speed: 20, bounciness: 2, useNativeDriver: false }),
       Animated.spring(panY, { toValue: y, speed: 20, bounciness: 2, useNativeDriver: false }),
     ]).start();
-  }, [tileById]);
+  }, [tileById, mapViewW, mapViewH]);
 
-  // Set initial camera position directly (no animation) on mount
+  // Initial camera
   useEffect(() => {
     const tile = tileById[initTileId];
     if (!tile) return;
     const tileCx = (tile.col * UNIT + TILE_W / 2) * INIT_ZOOM;
     const tileCy = (tile.row * UNIT + TILE_H / 2) * INIT_ZOOM;
-    const mapH   = MAP_H * INIT_ZOOM;
-    const mapW   = MAP_W * INIT_ZOOM;
-    const vW     = mapViewW;
-    const vH     = mapViewH;
-    const minX   = Math.min(0, vW - mapW);
-    const minY   = Math.min(0, vH - mapH);
-    const tx     = Math.max(minX, Math.min(0, vW / 2 - tileCx));
-    const ty     = Math.max(minY, Math.min(0, vH / 2 - tileCy));
-    panX.setValue(tx);
-    panY.setValue(ty);
-    panXValue.current = tx;
-    panYValue.current = ty;
+    const mapWz  = MAP_W * INIT_ZOOM, mapHz = MAP_H * INIT_ZOOM;
+    const tx = Math.max(Math.min(0, mapViewW - mapWz), Math.min(0, mapViewW / 2 - tileCx));
+    const ty = Math.max(Math.min(0, mapViewH - mapHz), Math.min(0, mapViewH / 2 - tileCy));
+    panX.setValue(tx); panY.setValue(ty);
+    panXValue.current = tx; panYValue.current = ty;
   }, [tileById]);
 
-  // ─── Movement logic ─────────────────────────────────────────────────────────
+  // ─── Movement ────────────────────────────────────────────────────────────────
 
-  const forkResolveRef = useRef<((choice: number) => void) | null>(null);
+  const forkResolveRef = useRef<((id: number) => void) | null>(null);
 
   const moveTo = useCallback((targetId: number) => {
     return new Promise<void>((resolve) => {
@@ -446,9 +763,9 @@ function DungeonMoveScreenInner() {
       setVisitedIds((prev) => new Set([...prev, targetId]));
       centerOnPlayer(targetId);
       playTileStep();
-      setTimeout(resolve, 430);
+      setTimeout(resolve, 440);
     });
-  }, [tileById, centerOnPlayer]);
+  }, [centerOnPlayer]);
 
   const askFork = useCallback((choices: number[]): Promise<number> => {
     return new Promise((resolve) => {
@@ -481,28 +798,21 @@ function DungeonMoveScreenInner() {
     return cur;
   }, [tileById, moveTo, askFork]);
 
-  // ─── Dice roll ──────────────────────────────────────────────────────────────
+  // ─── Dice roll ───────────────────────────────────────────────────────────────
 
   const rollDice = useCallback(async () => {
     if (rolling || isMoving) return;
     setRolling(true);
     setStatus("주사위 굴리는 중...");
     playDiceRoll();
-
-    // Rapid face cycling while rolling
-    const interval = setInterval(() => {
-      setDiceVal(Math.ceil(Math.random() * 6));
-    }, 80);
-
+    const interval = setInterval(() => setDiceVal(Math.ceil(Math.random() * 6)), 80);
     await new Promise((r) => setTimeout(r, 1200));
     clearInterval(interval);
     const result = Math.ceil(Math.random() * 6);
     setDiceVal(result);
     setRolling(false);
     setPendingDice(result);
-
-    // Brief pause before showing modal
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 280));
     setShowDiceReveal(true);
   }, [rolling, isMoving]);
 
@@ -510,43 +820,39 @@ function DungeonMoveScreenInner() {
     setShowDiceReveal(false);
     setIsMoving(true);
     setStatus(`${pendingDice}칸 이동합니다!`);
-
     const finalId = await moveSteps(pendingDice, playerTileId);
     setIsMoving(false);
-
     const landed = tileById[finalId];
     if (landed) {
-      if (landed.type === "battle") {
-        setStatus("⚔️ 전투 타일! 적이 나타났습니다!");
-        setShowTileEffect({ type: "battle", tileId: finalId });
-      } else if (landed.type === "boss") {
-        setStatus("👹 보스 타일! 강력한 적이 기다리고 있습니다!");
-        setShowTileEffect({ type: "boss", tileId: finalId });
-      } else if (landed.type === "start") {
-        setStatus("🏁 시작 지점으로 돌아왔습니다.");
-      } else {
-        setStatus("일반 타일. 계속 모험하세요!");
+      const statusMap: Partial<Record<TileType, string>> = {
+        battle: "⚔️ 전투 타일! 적이 나타났습니다!",
+        boss:   "👹 보스 타일! 강력한 적이 기다리고 있습니다!",
+        trap:   "⚡ 함정 타일! 아군 체력이 감소합니다!",
+        heal:   "💚 회복 타일! 아군 체력이 회복됩니다!",
+        start:  "🏁 시작 지점으로 돌아왔습니다.",
+      };
+      setStatus(statusMap[landed.type] ?? "일반 타일. 계속 모험하세요!");
+      if (landed.type !== "normal") {
+        setTileEffect(landed.type);
       }
     }
   }, [pendingDice, playerTileId, moveSteps, tileById]);
 
-  const currentTile    = tileById[playerTileId];
-  const TILE_NAMES: Record<TileType, string> = {
-    start: "시작", normal: "일반", battle: "일반 전투", boss: "보스 전투",
-  };
-  const currentTypeName = TILE_NAMES[currentTile?.type ?? "normal"];
-
   const enterBattle = () => {
-    setShowTileEffect(null);
+    setTileEffect(null);
+    const landed = tileById[playerTileId];
     router.push({
       pathname: "/battle",
       params: {
         dungeonId:    String(dungeonId),
-        tileType:     showTileEffect?.type ?? "battle",
+        tileType:     landed?.type ?? "battle",
         returnTileId: String(playerTileId),
       },
     });
   };
+
+  const currentTile     = tileById[playerTileId];
+  const visitedMainPath = [...visitedIds].filter(id => tileById[id]?.isMainPath).length;
 
   return (
     <View style={[styles.container, { paddingTop: topPad }]}>
@@ -557,27 +863,17 @@ function DungeonMoveScreenInner() {
         </TouchableOpacity>
         <Text style={styles.headerTitle}>던전 {dungeonId}</Text>
         <View style={styles.stepBadge}>
-          <Text style={styles.stepTxt}>{playerTileId + 1} / {tiles.length}</Text>
+          <Text style={styles.stepTxt}>{visitedMainPath} / {mainPathLen}</Text>
         </View>
       </View>
 
-      {/* Tile map — panning canvas */}
-      <View style={styles.mapContainer} {...panResponder.panHandlers}>
+      {/* Map canvas */}
+      <View style={[styles.mapContainer, { height: mapViewH }]} {...panResponder.panHandlers}>
         <Animated.View style={{
-          transform: [
-            { translateX: panX },
-            { translateY: panY },
-            { scale: zoom },
-          ],
-          width:  MAP_W,
-          height: MAP_H,
-          transformOrigin: "top left",
+          transform: [{ translateX: panX }, { translateY: panY }, { scale: zoom }],
+          width: MAP_W, height: MAP_H, transformOrigin: "top left",
         } as any}>
-          <TileMap
-            tiles={tiles}
-            playerTileId={playerTileId}
-            visitedIds={visitedIds}
-          />
+          <TileMap tiles={tiles} playerTileId={playerTileId} visitedIds={visitedIds} />
         </Animated.View>
 
         {/* Zoom controls */}
@@ -585,130 +881,73 @@ function DungeonMoveScreenInner() {
           <TouchableOpacity style={styles.zoomBtn} onPress={() => adjustZoom(+0.15)} activeOpacity={0.75}>
             <Text style={styles.zoomBtnTxt}>＋</Text>
           </TouchableOpacity>
-          <Text style={styles.zoomPct}>{Math.round(zoom * 100)}%</Text>
           <TouchableOpacity style={styles.zoomBtn} onPress={() => adjustZoom(-0.15)} activeOpacity={0.75}>
             <Text style={styles.zoomBtnTxt}>－</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.zoomBtn, { marginTop: 8 }]} onPress={() => centerOnPlayer(playerTileId)} activeOpacity={0.75}>
-            <Text style={styles.zoomBtnTxt}>👁</Text>
+          <TouchableOpacity style={styles.zoomBtn} onPress={() => centerOnPlayer(playerTileId)} activeOpacity={0.75}>
+            <Text style={styles.zoomBtnTxt}>📍</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Legend overlay */}
-        <View style={styles.legendOverlay}>
-          {(["start", "normal", "battle", "boss"] as TileType[]).map((t) => (
-            <View key={t} style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: TILE_COLORS[t].border }]} />
-              <Text style={styles.legendTxt}>{TILE_NAMES[t]}</Text>
-            </View>
-          ))}
+        {/* Legend */}
+        <View style={styles.legend}>
+          {(["battle", "boss", "trap", "heal"] as TileType[]).map(type => {
+            const cfg = TILE_CFG[type];
+            return (
+              <View key={type} style={styles.legendItem}>
+                <Text style={styles.legendIcon}>{cfg.icon}</Text>
+                <Text style={[styles.legendLabel, { color: cfg.labelColor }]}>{cfg.label}</Text>
+              </View>
+            );
+          })}
         </View>
       </View>
 
       {/* Bottom panel */}
-      <View style={[styles.bottomPanel, { paddingBottom: botPad + 8 }]}>
-        <View style={styles.currentTileRow}>
-          <View style={[styles.currentTileDot, { backgroundColor: TILE_COLORS[currentTile?.type ?? "normal"].border }]} />
-          <Text style={styles.currentTileLabel}>
-            현재: <Text style={{ color: TILE_COLORS[currentTile?.type ?? "normal"].border, fontWeight: "800" }}>{currentTypeName}</Text>
+      <View style={[styles.bottomPanel, { paddingBottom: botPad + 10 }]}>
+        <Text style={styles.statusTxt} numberOfLines={1}>{status}</Text>
+        <View style={styles.tileInfoRow}>
+          <Text style={styles.tileInfoLabel}>현재 타일</Text>
+          <Text style={[styles.tileInfoVal, { color: TILE_CFG[currentTile?.type ?? "normal"].labelColor }]}>
+            {TILE_CFG[currentTile?.type ?? "normal"].icon} {TILE_NAMES[currentTile?.type ?? "normal"]}
           </Text>
-          <Text style={styles.statusText} numberOfLines={1}>{status}</Text>
         </View>
-
         <View style={styles.diceRow}>
           <DiceFace value={diceVal} rolling={rolling} />
           <TouchableOpacity
             style={[styles.rollBtn, (rolling || isMoving) && styles.rollBtnDisabled]}
             onPress={rollDice}
+            activeOpacity={0.85}
             disabled={rolling || isMoving}
-            activeOpacity={0.8}
           >
-            <Text style={styles.rollBtnTxt}>
-              {rolling ? "굴리는 중..." : isMoving ? "이동 중..." : "🎲 주사위 굴리기"}
-            </Text>
+            <Text style={styles.rollBtnTxt}>{rolling ? "굴리는 중..." : isMoving ? "이동 중..." : "🎲 주사위 굴리기"}</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* ─── Dice reveal modal ─────────────────────────────────────────────── */}
-      <Modal visible={showDiceReveal} transparent animationType="fade">
-        <View style={modalStyles.overlay}>
-          <View style={modalStyles.card}>
-            <Text style={modalStyles.title}>주사위 결과!</Text>
-            <View style={modalStyles.diceBig}>
-              <Text style={[diceStyles.face, { fontSize: 88, textAlign: "center" }]}>
-                {DICE_FACES[pendingDice] ?? "🎲"}
-              </Text>
-            </View>
-            <Text style={modalStyles.diceResultText}>{pendingDice}칸 이동합니다!</Text>
-            <TouchableOpacity style={modalStyles.confirmBtn} onPress={confirmDiceReveal} activeOpacity={0.8}>
-              <Text style={modalStyles.confirmTxt}>▶ 이동 시작!</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* ─── Fork choice modal ─────────────────────────────────────────────── */}
-      <Modal visible={showFork} transparent animationType="fade">
-        <View style={modalStyles.overlay}>
-          <View style={modalStyles.card}>
-            <Text style={modalStyles.title}>🔀 갈림길</Text>
-            <Text style={modalStyles.sub}>어느 경로로 이동하시겠습니까?</Text>
-            <View style={modalStyles.choices}>
-              {forkChoices.map((cid, i) => {
-                const ct = tileById[cid];
-                const c  = TILE_COLORS[ct?.type ?? "normal"];
-                return (
-                  <TouchableOpacity
-                    key={cid}
-                    style={[modalStyles.choiceBtn, { borderColor: c.border }]}
-                    onPress={() => chooseFork(cid)} activeOpacity={0.8}
-                  >
-                    <Text style={modalStyles.choiceIcon}>{i === 0 ? "→" : "↓"}</Text>
-                    <Text style={[modalStyles.choiceTxt, { color: c.border }]}>
-                      {c.icon} {TILE_NAMES[ct?.type ?? "normal"]} 경로
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* ─── Tile effect modal (battle / boss) ─────────────────────────────── */}
-      <Modal visible={!!showTileEffect} transparent animationType="slide">
-        <View style={modalStyles.overlay}>
-          <View style={modalStyles.card}>
-            <Text style={{ fontSize: 64, textAlign: "center" }}>
-              {showTileEffect?.type === "boss" ? "👹" : "⚔️"}
-            </Text>
-            <Text style={modalStyles.title}>
-              {showTileEffect?.type === "boss" ? "보스 전투!" : "전투 발생!"}
-            </Text>
-            <Text style={modalStyles.sub}>
-              {showTileEffect?.type === "boss"
-                ? "강력한 보스가 당신을 기다리고 있습니다!"
-                : "적이 나타났습니다! 전투를 시작하세요."}
-            </Text>
-            <View style={[modalStyles.choices, { gap: 10 }]}>
-              <TouchableOpacity style={modalStyles.enterBtn} onPress={enterBattle} activeOpacity={0.8}>
-                <Text style={modalStyles.enterTxt}>⚔️ 전투 시작!</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={modalStyles.cancelBtn} onPress={() => setShowTileEffect(null)} activeOpacity={0.8}>
-                <Text style={modalStyles.cancelTxt}>취소</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* Modals */}
+      {showDiceReveal && (
+        <DiceRevealModal value={pendingDice} onConfirm={confirmDiceReveal} />
+      )}
+      {showFork && (
+        <ForkModal choices={forkChoices} tileById={tileById} onChoose={chooseFork} />
+      )}
+      {tileEffect !== null && (
+        <TileEffectModal
+          tileType={tileEffect}
+          onClose={() => setTileEffect(null)}
+          onEnter={tileEffect === "battle" || tileEffect === "boss" ? enterBattle : undefined}
+        />
+      )}
     </View>
   );
 }
 
+// ─── Export ───────────────────────────────────────────────────────────────────
+
 export default function DungeonMoveScreen() {
   return (
-    <ErrorBoundary FallbackComponent={GameErrorFallback}>
+    <ErrorBoundary fallback={<GameErrorFallback />}>
       <DungeonMoveScreenInner />
     </ErrorBoundary>
   );
@@ -717,119 +956,28 @@ export default function DungeonMoveScreen() {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#FAFBFF" },
-
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 14, paddingVertical: 10,
-    backgroundColor: "#FFFFFF",
-    borderBottomWidth: 1, borderBottomColor: "#E2E8F0",
-  },
-  backBtn: { paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "#F1F5F9", borderRadius: 10, borderWidth: 1, borderColor: "#CBD5E1" },
-  backBtnTxt: { color: "#64748B", fontWeight: "700", fontSize: 12 },
-  headerTitle: { color: "#1E293B", fontWeight: "900", fontSize: 16, letterSpacing: 0.5 },
-  stepBadge: { backgroundColor: "#EFF6FF", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: "#BFDBFE" },
-  stepTxt: { color: "#3B82F6", fontWeight: "700", fontSize: 11 },
-
-  mapContainer: {
-    flex: 1,
-    backgroundColor: "#FAFBFF",
-    overflow: "hidden",
-    position: "relative",
-    ...(Platform.OS === "web" ? { cursor: "grab" } as any : {}),
-  },
-
-  zoomControls: {
-    position: "absolute", right: 12, top: 12,
-    alignItems: "center", gap: 4,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    borderRadius: 14, padding: 6,
-    borderWidth: 1, borderColor: "#E2E8F0",
-  },
-  zoomBtn: {
-    width: 36, height: 36, borderRadius: 9,
-    backgroundColor: "#F1F5F9",
-    alignItems: "center", justifyContent: "center",
-    borderWidth: 1, borderColor: "#CBD5E1",
-  },
-  zoomBtnTxt: { fontSize: 18, fontWeight: "700", color: "#475569" },
-  zoomPct: { fontSize: 10, fontWeight: "700", color: "#64748B" },
-
-  legendOverlay: {
-    position: "absolute", left: 10, top: 10,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    borderRadius: 12, padding: 8, gap: 5,
-    borderWidth: 1, borderColor: "#E2E8F0",
-  },
-  legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
-  legendDot: { width: 9, height: 9, borderRadius: 5 },
-  legendTxt: { fontSize: 10, color: "#64748B", fontWeight: "600" },
-
-  bottomPanel: {
-    backgroundColor: "#FFFFFF",
-    borderTopWidth: 1, borderTopColor: "#E2E8F0",
-    paddingHorizontal: 16, paddingTop: 10, gap: 8,
-  },
-  currentTileRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  currentTileDot: { width: 10, height: 10, borderRadius: 5 },
-  currentTileLabel: { color: "#64748B", fontSize: 12, fontWeight: "600" },
-  statusText: { flex: 1, color: "#1E293B", fontSize: 11, fontWeight: "600", textAlign: "right" },
-
-  diceRow: { flexDirection: "row", alignItems: "center", gap: 14 },
-  rollBtn: {
-    flex: 1, backgroundColor: "#6C3AED", borderRadius: 14,
-    paddingVertical: 14, alignItems: "center",
-    borderWidth: 1.5, borderColor: "#9966FF",
-  },
-  rollBtnDisabled: { backgroundColor: "#CBD5E1", borderColor: "#94A3B8" },
-  rollBtnTxt: { color: "#FFFFFF", fontWeight: "900", fontSize: 15, letterSpacing: 0.5 },
-});
-
-const modalStyles = StyleSheet.create({
-  overlay: {
-    flex: 1, backgroundColor: "rgba(0,0,0,0.50)",
-    justifyContent: "center", alignItems: "center", padding: 24,
-  },
-  card: {
-    width: "100%", maxWidth: 340,
-    backgroundColor: "#FFFFFF", borderRadius: 22, padding: 24,
-    gap: 10, alignItems: "center",
-  },
-  title: { fontSize: 22, fontWeight: "900", color: "#1E293B" },
-  sub: { fontSize: 13, color: "#64748B", textAlign: "center", lineHeight: 18 },
-
-  diceBig: {
-    width: 120, height: 120,
-    backgroundColor: "#F8F0FF",
-    borderRadius: 24,
-    alignItems: "center", justifyContent: "center",
-    borderWidth: 2, borderColor: "#C4B5FD",
-  },
-  diceResultText: { fontSize: 22, fontWeight: "900", color: "#7C3AED", letterSpacing: 0.5 },
-  confirmBtn: {
-    width: "100%", backgroundColor: "#7C3AED", borderRadius: 14,
-    paddingVertical: 14, alignItems: "center",
-  },
-  confirmTxt: { color: "#FFFFFF", fontWeight: "900", fontSize: 16, letterSpacing: 0.5 },
-
-  choices: { width: "100%", gap: 8, marginTop: 4 },
-  choiceBtn: {
-    paddingVertical: 14, borderRadius: 12, borderWidth: 2,
-    backgroundColor: "#F8FAFC", alignItems: "center",
-    flexDirection: "row", justifyContent: "center", gap: 8,
-  },
-  choiceIcon: { fontSize: 18, color: "#475569" },
-  choiceTxt: { fontSize: 15, fontWeight: "700" },
-
-  enterBtn: {
-    width: "100%", backgroundColor: "#7C3AED", borderRadius: 14,
-    paddingVertical: 14, alignItems: "center",
-  },
-  enterTxt: { color: "#FFFFFF", fontWeight: "900", fontSize: 15, letterSpacing: 0.5 },
-  cancelBtn: {
-    width: "100%", paddingVertical: 12, alignItems: "center",
-    borderRadius: 12, borderWidth: 1.5, borderColor: "#CBD5E1",
-    backgroundColor: "#F8FAFC",
-  },
-  cancelTxt: { color: "#94A3B8", fontWeight: "700", fontSize: 14 },
+  container:    { flex: 1, backgroundColor: "#F0F4FF" },
+  header:       { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 10 },
+  backBtn:      { paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 10, borderWidth: 1, borderColor: "rgba(0,0,0,0.08)" },
+  backBtnTxt:   { fontSize: 13, fontWeight: "700", color: "#2233AA" },
+  headerTitle:  { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
+  stepBadge:    { backgroundColor: "#6C3AED", borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5 },
+  stepTxt:      { fontSize: 12, fontWeight: "800", color: "#FFF" },
+  mapContainer: { flex: 1, overflow: "hidden", backgroundColor: "#E8EEFF", position: "relative" },
+  zoomControls: { position: "absolute", right: 10, bottom: 12, gap: 6 },
+  zoomBtn:      { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.92)", alignItems: "center", justifyContent: "center", elevation: 3, shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 4 },
+  zoomBtnTxt:   { fontSize: 18, fontWeight: "700", color: "#334155" },
+  legend:       { position: "absolute", left: 8, bottom: 12, gap: 4 },
+  legendItem:   { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,255,255,0.88)", borderRadius: 8, paddingHorizontal: 6, paddingVertical: 3 },
+  legendIcon:   { fontSize: 13 },
+  legendLabel:  { fontSize: 10, fontWeight: "700" },
+  bottomPanel:  { backgroundColor: "#FFF", paddingTop: 12, paddingHorizontal: 18, borderTopWidth: 1, borderTopColor: "#E2E8F0", gap: 8 },
+  statusTxt:    { fontSize: 13, color: "#475569", fontWeight: "600", textAlign: "center" },
+  tileInfoRow:  { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  tileInfoLabel:{ fontSize: 12, color: "#94A3B8", fontWeight: "600" },
+  tileInfoVal:  { fontSize: 14, fontWeight: "800" },
+  diceRow:      { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 16 },
+  rollBtn:      { backgroundColor: "#6C3AED", borderRadius: 16, paddingHorizontal: 22, paddingVertical: 13 },
+  rollBtnDisabled: { backgroundColor: "#A5B4FC" },
+  rollBtnTxt:   { color: "#FFF", fontWeight: "900", fontSize: 15 },
 });
