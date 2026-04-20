@@ -12,7 +12,7 @@ import {
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
-import { ALLY_SKILLS } from "@/context/GameContext";
+// GameContext ally skills (inlined from ALLY_DEFS)
 
 // ─── Unit data ────────────────────────────────────────────────────────────────
 
@@ -82,19 +82,19 @@ const ALL_UNITS: Unit[] = [
     id: "akane", name: "아카네", grade: "hero", element: "불",
     elementColor: ELEMENT_COLOR["불"], bgColors: ELEMENT_BG["불"],
     emoji: "🔥", atk: 890, def: 360, hp: 18000, stars: 4, owned: true,
-    skills: (ALLY_SKILLS["fire"] ?? DEFAULT_SKILLS) as UnitSkill[],
+    skills: makeSkills("화염 강타", "공격력의 1200% 화염 데미지를 입힙니다.", "🔥"),
   },
   {
     id: "miyu", name: "미유", grade: "hero", element: "물",
     elementColor: ELEMENT_COLOR["물"], bgColors: ELEMENT_BG["물"],
     emoji: "💧", atk: 400, def: 600, hp: 35000, stars: 4, owned: true,
-    skills: (ALLY_SKILLS["water"] ?? DEFAULT_SKILLS) as UnitSkill[],
+    skills: makeSkills("방어의 물", "받는 데미지를 15% 감소시킵니다.", "🛡️"),
   },
   {
     id: "shizuka", name: "시즈카", grade: "hero", element: "빛",
     elementColor: ELEMENT_COLOR["빛"], bgColors: ELEMENT_BG["빛"],
     emoji: "⚡", atk: 780, def: 490, hp: 28000, stars: 4, owned: true,
-    skills: (ALLY_SKILLS["light"] ?? DEFAULT_SKILLS) as UnitSkill[],
+    skills: makeSkills("선풍 강타", "공격력의 1000% 풍속성 데미지를 입힙니다.", "🌀"),
   },
   {
     id: "ryu",  name: "류진", grade: "hero", element: "번개",

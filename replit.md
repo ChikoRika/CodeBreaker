@@ -43,37 +43,41 @@ Home → Dungeon List → Dungeon Move (tile board) → Battle
 
 ### Architecture
 - **App entry (Home)**: `artifacts/mobile/app/(tabs)/index.tsx`
-- **Game logic**: `artifacts/mobile/context/GameContext.tsx`
-  - `ALLY_DEFS`: fire (ATK 890/DEF 360/HP 18,000), water (ATK 400/DEF 600/HP 35,000), light (ATK 780/DEF 490/HP 28,000)
-  - Boss: HP 100,000, DEF 200, maxRage 1,000
-  - Turn system: 3 strokes/turn → advance to next ally (left→right cycle, skip dead)
-  - Rage formula: random(10~100) + (lostHP/maxHP)×random(10~100), once per attack stroke
-  - Rage milestones: every 100 rage → random ally 1,000 fixed damage; at 1,000 → 천지개벽 (10,000 AOE) + reset
-  - Block logic: red=×2/block (current ally attacks), blue=skill gauge (NO damage), yellow=ALL allies attack, purple=random 1~10/block (current ally), green=heal all 1,500/block
-  - Level multiplier on damage: L1=1×, L2=2×, L3=4×
-  - Skill gauges per ally (0–100%); blue blocks add 5% each, or blockCount×2% if chain≥5
-  - Skill gauge full → thumbnail blinks white; tap portrait → SkillInfoModal (3 skills per ally, active/passive/leader)
-  - ALLY_SKILLS: fire=화염강타 800%, water=물결치유 20%HP all, light=번개일격 600%
-  - Fever drain: 200ms/100ms tick (2× faster); chain time extension = blockCount×150ms
-  - GRID_COLS=6, GRID_ROWS=5; STROKES_PER_TURN=3; FEVER_MAX=100
+- **Game logic**: `artifacts/mobile/context/GameContext.tsx` (완전 재설계 v2)
+  - BlockColor: red/blue/green/yellow/pink (5색, purple/rainbow 제거)
+  - Element: fire/water/wind/light (4속성)
+  - Block discriminated union: normal|obstacle1|obstacle2|giant_part
+  - GiantBlock: 별도 배열로 관리 (id,row,col,size,color,element)
+  - BattlePhase: PLAYER_TURN→ACTION_PHASE→BOSS_PHASE→CLEANUP_PHASE
+  - `ALLY_DEFS`: fire 아카네 (ATK 2800/DEF 1200/HP 45k, active), water 미유 (ATK 1400/DEF 2800/HP 80k, passive), wind 카제 (ATK 2200/DEF 1600/HP 58k, active)
+  - Boss 그락: HP 300k/ATK 5500/DEF 2500/COUNT 3, 속성 빛
+  - 보스 카운트 시스템: 플레이어 1턴 → count-1; count=0 → GRAK_SKILLS[skillIndex] 발동 → reset/cycle
+  - GRAK_SKILLS 3스킬: 낙석주의(방해블록2개생성)/대지의울림(전체1500dmg)/속성잠금(red잠금2턴)
+  - 광폭화: HP≤30% → maxCount 2로 감소, isEnraged=true, 빨간 이펙트
+  - 데미지: base=Σlevel×800, chain=1+n²×0.1, elemBonus=1.5×typeMult, MAX(1, total-def)
+  - 보스공격: MAX(atk×0.1, atk-allyDef) 랜덤 아군에게
+  - Giant formation: chain≥6→2×2, chain≥12→3×3; 탭으로 폭발
+  - 속성잠금: lockedColors 배열; 잠긴 색상 블록은 연결 불가
+  - 1턴=1한붓그리기; STROKES_PER_TURN 제거
+  - useAllySkill(allyIdx) — 단일 파라미터 (allyIdx만)
+  - GRID_COLS=6, GRID_ROWS=5; FEVER_MAX=100
 - **Components**:
-  - `BattleArea.tsx` — score/turn/combo, boss HP bar, pixel boss, rage gauge
-  - `PixelBoss.tsx` — 8 boss pixel-art variants (0-4 regular, 5-7 boss-tile); bossType wired from dungeonId+tileType route params
-  - `AllyStrip.tsx` — 3 ally portraits + individual HP bars; current-turn ally neon border+sparkles; traffic-light (3 dots) showing remaining strokes; skill gauge blink (white overlay when 100%); tap portrait→SkillInfoModal
-  - `PuzzleGrid.tsx` — PanResponder drag-to-link; 0.6×CELL_SIZE threshold (diagonal fix); green blocks show ❤️; fever gauge; NO TurnIndicator
-  - `AttackEffect.tsx` — projectile animations from ally to boss on block clear
-  - `FeverEffect.tsx` — full-screen fever overlay
+  - `BattleArea.tsx` — 보스 HP바, 카운트 디스플레이(빨간 원 3개), 다음스킬 예고, 광폭화 붉은 깜빡임, 그락 정보 모달(3스킬 순환표)
+  - `PuzzleGrid.tsx` — 5색 블록 렌더링, obstacle1(보스썸네일+HP수), obstacle2(어두운 돌), GiantBlockOverlay(절대위치 TouchableOpacity), 속성잠금 쇠사슬 오버레이, boss_phase 그리드 dim
+  - `AllyStrip.tsx` — 3속성(fire/water/wind), 액티브 ally만 WaterFill 게이지, 패시브 ally는 "패시브" 배지, 거대블록 스킬 아이콘(⭐), TurnDot(현재턴 펄스 점), 1스킬모달(일반+거대 2행)
+  - `PixelBoss.tsx` — 8 pixel-art boss 변형 (bossType=0 고정으로 그락)
+  - `AttackEffect.tsx` — 아군→보스 투사체 애니메이션
+  - `FeverEffect.tsx` — 전체화면 피버 오버레이
 
 ### Design
 - White/bright theme (#F8F9FF, #FFFFFF backgrounds)
-- Block palette: pink #FF4B7E, cyan #2BC5E8, teal #3DCCA8, yellow #FFD03A, purple #8B69E6 (jewel-tone, no glass overlays)
-- Green blocks show 💊 emoji (heal); blocks have clean flat faces with shadow layer
+- Block palette v2: red #FF4B7E, blue #2BC5E8, green #3DCCA8, yellow #FFD03A, pink #FF8EC7 (purple/rainbow 제거)
+- Block face: 레벨 숫자 + 속성 이모지 (🔥/💧/🌀/⚡/💊)
 - Block break: 12 particles + shockwave ring + center flash
-- Ally portraits with element-colored border frames and corner bracket accents; ally-hit red flash on grid
-- RageBar: gray→charcoal→black gradient, faster pulse at 100%
-- Boss hit: white flash overlay over BattleArea
-- BossInfoModal: shows ATK stat row; normal attack description mentions RAGE milestone
-- PixelBoss: 5 boss variants (0=Demon Lord purple, 1=Ice Wizard blue, 2=Lava Golem red, 3=Shadow Knight dark, 4=Thunder Eagle gold)
-- dungeon-move: TILE_W=168, TILE_H=168, bright white #FAFBFF bg, PanResponder map panning, zoom ±0.15 (0.3x–1.5x) with zoom display and center-on-player button, "?" for unvisited tiles tracked via visitedIds Set, directional arrow polygons on connection lines, dice reveal modal before movement begins
-- AudioManager: fully synthesized Web Audio API BGM (no expo-av MP3), home BGM (C major 100 BPM) + battle BGM (G major/minor 128 BPM), same function signatures (playHomeBGM/stopHomeBGM/playBattleBGM/stopBattleBGM/setBGMVolume/getBGMVolume)
+- Giant blocks: 절대위치 오버레이, 팝인 애니메이션, 펄스 글로우, "탭으로 발동!" 텍스트
+- Ally portraits with element-colored border frames and corner bracket accents
+- BossCountDisplay: maxCount 빨간 원 + 다음스킬 이름/설명 카드
+- Enrage overlay: boss sprite 위 붉은 반투명 깜빡임
+- dungeon-move: TILE_W=168, TILE_H=168, bright white #FAFBFF bg, PanResponder map panning, zoom ±0.15 (0.3x–1.5x)
+- AudioManager: 합성 Web Audio API BGM (expo-av MP3 미사용)
 - All UI strings in Korean

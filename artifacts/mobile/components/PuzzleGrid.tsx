@@ -6,18 +6,21 @@ import {
   PanResponder,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from "react-native";
 import {
   useGame,
   BlockColor,
   Block,
+  NormalBlock,
+  Obstacle1Block,
   Element,
   GRID_COLS,
   GRID_ROWS,
   FEVER_MAX,
+  GiantBlock,
 } from "@/context/GameContext";
-import { playLink } from "@/utils/SoundManager";
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
 
@@ -34,13 +37,22 @@ const CELL_SIZE     = Math.min(CELL_W, CELL_H);
 const BORDER_RADIUS = Math.round(CELL_SIZE * 0.22);
 
 // ─── Palette ───────────────────────────────────────────────────────────────────
+
 const BLOCK_PALETTE: Record<BlockColor, { base: string; shadow: string; textColor: string }> = {
-  red:     { base: "#FF4B7E", shadow: "#CC2A5B", textColor: "#fff" },
-  blue:    { base: "#2BC5E8", shadow: "#1890AA", textColor: "#fff" },
-  green:   { base: "#3DCCA8", shadow: "#1F9980", textColor: "#fff" },
-  yellow:  { base: "#FFD03A", shadow: "#CCAA00", textColor: "#111" },
-  purple:  { base: "#8B69E6", shadow: "#5A3DB0", textColor: "#fff" },
-  rainbow: { base: "#FFFFFF", shadow: "#CCCCCC", textColor: "#333" },
+  red:    { base: "#FF4B7E", shadow: "#CC2A5B", textColor: "#fff" },
+  blue:   { base: "#2BC5E8", shadow: "#1890AA", textColor: "#fff" },
+  green:  { base: "#3DCCA8", shadow: "#1F9980", textColor: "#fff" },
+  yellow: { base: "#FFD03A", shadow: "#CCAA00", textColor: "#111" },
+  pink:   { base: "#FF8EC7", shadow: "#CC5A99", textColor: "#fff" },
+};
+
+// Element emoji
+const ELEMENT_EMOJI: Record<BlockColor, string> = {
+  red:    "🔥",
+  blue:   "💧",
+  green:  "🌀",
+  yellow: "⚡",
+  pink:   "💊",
 };
 
 // ─── Sparkle ring ─────────────────────────────────────────────────────────────
@@ -63,15 +75,14 @@ function SparkleRing() {
   );
 }
 
-// ─── Single block ─────────────────────────────────────────────────────────────
+// ─── Normal block cell ────────────────────────────────────────────────────────
 
-function BlockCell({ block, isSelected, isPath }: {
-  block: Block; isSelected: boolean; isPath: boolean;
+function NormalBlockCell({ block, isSelected, isPath, isLocked }: {
+  block: NormalBlock; isSelected: boolean; isPath: boolean; isLocked: boolean;
 }) {
   const pal       = BLOCK_PALETTE[block.color];
   const dropAnim  = useRef(new Animated.Value(-CELL_SIZE)).current;
   const scaleAnim = useRef(new Animated.Value(1)).current;
-  const bombPulse = useRef(new Animated.Value(1)).current;
   const mountedRef = useRef(false);
 
   useEffect(() => {
@@ -84,59 +95,151 @@ function BlockCell({ block, isSelected, isPath }: {
   useEffect(() => {
     Animated.spring(scaleAnim, {
       toValue: isSelected ? 1.14 : isPath ? 1.08 : 1,
-      speed: 36, bounciness: 2,
-      useNativeDriver: true,
+      speed: 36, bounciness: 2, useNativeDriver: true,
     }).start();
   }, [isSelected, isPath]);
-
-  useEffect(() => {
-    if (block.isBomb) {
-      const loop = Animated.loop(Animated.sequence([
-        Animated.timing(bombPulse, { toValue: 1.1,  duration: 360, useNativeDriver: true }),
-        Animated.timing(bombPulse, { toValue: 0.92, duration: 360, useNativeDriver: true }),
-      ]));
-      loop.start();
-      return () => loop.stop();
-    }
-    bombPulse.setValue(1);
-  }, [block.isBomb]);
-
-  const finalScale = block.isBomb ? bombPulse : scaleAnim;
 
   return (
     <Animated.View
       style={[styles.cellOuter, {
         width: CELL_SIZE, height: CELL_SIZE,
-        transform: [{ translateY: dropAnim }, { scale: finalScale }],
+        transform: [{ translateY: dropAnim }, { scale: scaleAnim }],
+        opacity: isLocked ? 0.45 : 1,
       }]}
       pointerEvents="none"
     >
       <View style={[styles.cellShadow, { backgroundColor: pal.shadow, borderRadius: BORDER_RADIUS }]} />
-      <View style={[styles.cellFace, {
-        backgroundColor: block.color === "rainbow" ? "transparent" : pal.base,
-        borderRadius: BORDER_RADIUS,
-        borderColor: block.isBomb ? "#FFD700" : "rgba(255,255,255,0.42)",
-        borderWidth: block.isBomb ? 2.5 : 1.5,
-        overflow: "hidden",
-      }]}>
-        {block.color === "rainbow" ? (
-          // Rainbow: horizontal stripes, no text
-          <>
-            {["#FF2222","#FF8800","#FFDD00","#22CC44","#2299FF","#9933CC"].map((c, i) => (
-              <View key={i} style={{ flex: 1, backgroundColor: c, opacity: 0.85 }} />
-            ))}
-          </>
-        ) : block.isBomb ? (
-          <Text style={styles.bombEmoji}>💣</Text>
-        ) : block.color === "green" ? (
-          <Text style={styles.hpIcon}>❤️</Text>
-        ) : (
-          <Text style={[styles.levelNum, { color: pal.textColor }]}>
-            {block.level}
-          </Text>
-        )}
+      <View style={[styles.cellFace, { backgroundColor: pal.base, borderRadius: BORDER_RADIUS }]}>
+        <Text style={[styles.levelNum, { color: pal.textColor }]}>{block.level}</Text>
+        <Text style={styles.elemEmoji}>{ELEMENT_EMOJI[block.color]}</Text>
       </View>
       {(isSelected || isPath) && <SparkleRing />}
+      {isLocked && (
+        <View style={styles.lockOverlay}>
+          <Text style={styles.lockIcon}>⛓️</Text>
+        </View>
+      )}
+    </Animated.View>
+  );
+}
+
+// ─── Obstacle1 block (boss thumbnail + hp count) ──────────────────────────────
+
+function Obstacle1Cell({ block, isSelected, isPath }: {
+  block: Obstacle1Block; isSelected: boolean; isPath: boolean;
+}) {
+  const pal      = BLOCK_PALETTE[block.color];
+  const dropAnim = useRef(new Animated.Value(-CELL_SIZE)).current;
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      Animated.spring(dropAnim, { toValue: 0, speed: 22, bounciness: 4, useNativeDriver: true }).start();
+    }
+  }, []);
+
+  return (
+    <Animated.View
+      style={[styles.cellOuter, {
+        width: CELL_SIZE, height: CELL_SIZE,
+        transform: [{ translateY: dropAnim }],
+      }]}
+      pointerEvents="none"
+    >
+      <View style={[styles.cellShadow, { backgroundColor: "#555", borderRadius: BORDER_RADIUS }]} />
+      <View style={[styles.cellFace, {
+        backgroundColor: pal.base,
+        borderRadius: BORDER_RADIUS,
+        borderWidth: 2.5,
+        borderColor: "#444",
+      }]}>
+        {/* Mini boss thumbnail */}
+        <View style={styles.obs1BossThumb}>
+          <Text style={styles.obs1BossEmoji}>👾</Text>
+        </View>
+        {/* HP count at bottom */}
+        <View style={styles.obs1HpBadge}>
+          <Text style={styles.obs1HpNum}>{block.hp}</Text>
+        </View>
+      </View>
+      {(isSelected || isPath) && <SparkleRing />}
+    </Animated.View>
+  );
+}
+
+// ─── Obstacle2 block (dark gray, immovable) ───────────────────────────────────
+
+function Obstacle2Cell() {
+  return (
+    <View style={[styles.cellOuter, { width: CELL_SIZE, height: CELL_SIZE }]} pointerEvents="none">
+      <View style={[styles.cellShadow, { backgroundColor: "#222", borderRadius: BORDER_RADIUS }]} />
+      <View style={[styles.cellFace, {
+        backgroundColor: "#444",
+        borderRadius: BORDER_RADIUS,
+        borderWidth: 2,
+        borderColor: "#333",
+      }]}>
+        <Text style={styles.obs2Icon}>🪨</Text>
+      </View>
+    </View>
+  );
+}
+
+// ─── Giant block overlay (absolute, covers size×size cells) ──────────────────
+
+function GiantBlockOverlay({ giant, onTap }: { giant: GiantBlock; onTap: () => void }) {
+  const pal   = BLOCK_PALETTE[giant.color];
+  const sizeW = giant.size * CELL_SIZE + (giant.size - 1) * CELL_GAP;
+  const left  = CONTAINER_PADDING + giant.col * (CELL_SIZE + CELL_GAP);
+  const top   = CONTAINER_PADDING + giant.row * (CELL_SIZE + CELL_GAP);
+  const pulseAnim = useRef(new Animated.Value(0.85)).current;
+  const scaleAnim = useRef(new Animated.Value(0.3)).current;
+
+  useEffect(() => {
+    // Pop-in
+    Animated.spring(scaleAnim, { toValue: 1, speed: 14, bounciness: 8, useNativeDriver: true }).start();
+    // Slow pulse glow
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(pulseAnim, { toValue: 1,    duration: 600, useNativeDriver: true }),
+      Animated.timing(pulseAnim, { toValue: 0.75, duration: 600, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, []);
+
+  const borderR = BORDER_RADIUS * 1.4;
+
+  return (
+    <Animated.View
+      style={{
+        position: "absolute",
+        left, top,
+        width: sizeW,
+        height: sizeW,
+        transform: [{ scale: scaleAnim }],
+        zIndex: 20,
+      }}
+    >
+      <TouchableOpacity onPress={onTap} activeOpacity={0.8} style={{ flex: 1 }}>
+        <Animated.View style={[styles.giantBlock, {
+          backgroundColor: pal.base,
+          borderRadius: borderR,
+          borderColor: pal.shadow,
+          opacity: pulseAnim,
+          width: sizeW, height: sizeW,
+        }]}>
+          <View style={styles.giantInner}>
+            <Text style={styles.giantEmoji}>{ELEMENT_EMOJI[giant.color]}</Text>
+            <Text style={styles.giantLabel}>
+              {giant.size}×{giant.size} GIANT
+            </Text>
+            <Text style={styles.giantTapHint}>탭으로 발동!</Text>
+          </View>
+          {/* Corner glow */}
+          <View style={[styles.giantCornerGlow, { backgroundColor: pal.shadow }]} />
+        </Animated.View>
+      </TouchableOpacity>
     </Animated.View>
   );
 }
@@ -227,7 +330,7 @@ function seededJitter(s: number): number {
   return x - Math.floor(x);
 }
 
-function LightningLine({ path }: { path: [number, number][] }) {
+function LightningLine({ path, color }: { path: [number, number][]; color: string }) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (path.length < 2) return;
@@ -257,13 +360,13 @@ function LightningLine({ path }: { path: [number, number][] }) {
       const sdx = cx - px, sdy = cy - py;
       const slen = Math.sqrt(sdx * sdx + sdy * sdy);
       const angle = (Math.atan2(sdy, sdx) * 180) / Math.PI;
-      const style = { transform: [{ rotate: `${angle}deg` }] as any, transformOrigin: "0 50%" };
-      segs.push(<View key={`g${si}-${j}`} style={[{ position: "absolute", left: px, top: py - 5, width: slen, height: 10, backgroundColor: "rgba(0,210,255,0.18)", borderRadius: 5 }, style]} />);
-      segs.push(<View key={`c${si}-${j}`} style={[{ position: "absolute", left: px, top: py - 2, width: slen, height: 4, backgroundColor: "rgba(100,240,255,0.92)", borderRadius: 2 }, style]} />);
-      segs.push(<View key={`w${si}-${j}`} style={[{ position: "absolute", left: px, top: py - 0.5, width: slen, height: 1.5, backgroundColor: "rgba(255,255,255,1)" }, style]} />);
+      const rotate = `${angle}deg`;
+      segs.push(<View key={`g${si}-${j}`} style={[{ position: "absolute", left: px, top: py - 5, width: slen, height: 10, backgroundColor: `${color}33`, borderRadius: 5 }, { transform: [{ rotate }, { translateX: 0 }], transformOrigin: "0 50%" } as any]} />);
+      segs.push(<View key={`c${si}-${j}`} style={[{ position: "absolute", left: px, top: py - 2, width: slen, height: 4, backgroundColor: color, borderRadius: 2 }, { transform: [{ rotate }], transformOrigin: "0 50%" } as any]} />);
+      segs.push(<View key={`w${si}-${j}`} style={[{ position: "absolute", left: px, top: py - 0.5, width: slen, height: 1.5, backgroundColor: "#FFFFFF" }, { transform: [{ rotate }], transformOrigin: "0 50%" } as any]} />);
       px = cx; py = cy;
     }
-    segs.push(<View key={`nd${si}`} style={{ position: "absolute", left: x1 - 4, top: y1 - 4, width: 8, height: 8, borderRadius: 4, backgroundColor: "rgba(160,245,255,0.9)" }} />);
+    segs.push(<View key={`nd${si}`} style={{ position: "absolute", left: x1 - 4, top: y1 - 4, width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />);
   });
   return <View style={StyleSheet.absoluteFill} pointerEvents="none">{segs}</View>;
 }
@@ -275,24 +378,13 @@ function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
 }) {
   const displayPct = isFever ? feverTimerPct : gauge / FEVER_MAX;
   const anim       = useRef(new Animated.Value(displayPct)).current;
-  const prevPct    = useRef(displayPct);
-  const gainFlash  = useRef(new Animated.Value(0)).current;
   const pulseOp    = useRef(new Animated.Value(1)).current;
   const neonOp     = useRef(new Animated.Value(0)).current;
   const fusePulse  = useRef(new Animated.Value(0)).current;
-  const neonLoop   = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     Animated.timing(anim, { toValue: displayPct, duration: 280, useNativeDriver: false }).start();
   }, [displayPct]);
-
-  useEffect(() => {
-    if (isFever && feverTimerPct > prevPct.current + 0.01) {
-      gainFlash.setValue(1);
-      Animated.timing(gainFlash, { toValue: 0, duration: 700, useNativeDriver: false }).start();
-    }
-    prevPct.current = feverTimerPct;
-  }, [feverTimerPct, isFever]);
 
   useEffect(() => {
     if (isFever) {
@@ -301,34 +393,27 @@ function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
         Animated.timing(pulseOp, { toValue: 1,    duration: 200, useNativeDriver: false }),
       ]));
       pulseLoop.start();
-      neonLoop.current = Animated.loop(Animated.sequence([
+      const neonLoop = Animated.loop(Animated.sequence([
         Animated.timing(neonOp, { toValue: 1,    duration: 90, useNativeDriver: true }),
         Animated.timing(neonOp, { toValue: 0.15, duration: 90, useNativeDriver: true }),
       ]));
-      neonLoop.current.start();
+      neonLoop.start();
       const fuseLoop = Animated.loop(Animated.sequence([
         Animated.timing(fusePulse, { toValue: 1,   duration: 130, useNativeDriver: true }),
         Animated.timing(fusePulse, { toValue: 0.2, duration: 130, useNativeDriver: true }),
       ]));
       fuseLoop.start();
-      return () => { pulseLoop.stop(); neonLoop.current?.stop(); fuseLoop.stop(); };
+      return () => { pulseLoop.stop(); neonLoop.stop(); fuseLoop.stop(); };
     }
-    pulseOp.setValue(1);
-    neonOp.setValue(0);
-    fusePulse.setValue(0);
-    gainFlash.setValue(0);
+    pulseOp.setValue(1); neonOp.setValue(0); fusePulse.setValue(0);
   }, [isFever]);
 
-  const fillColor = gainFlash.interpolate({
-    inputRange:  [0, 1],
-    outputRange: [isFever ? "#FF8800" : "#8B69E6", "#22C55E"],
-  });
+  const fillColor = isFever ? "#FF8800" : "#8B69E6";
   const fuseColor = displayPct < 0.18 ? "#FF2200" : "#FF9900";
-  const fuseScale = displayPct < 0.18 ? 1.5 : 1.0;
 
   return (
     <View style={styles.gaugeRow}>
-      <Text style={[styles.gaugeLabel, { color: isFever ? "#FF8800" : "#8B69E6" }]}>
+      <Text style={[styles.gaugeLabel, { color: fillColor }]}>
         {isFever ? `🔥 ${secsLeft}초` : "FEVER"}
       </Text>
       <View style={styles.gaugeWrap}>
@@ -348,13 +433,10 @@ function FeverGauge({ gauge, isFever, secsLeft, feverTimerPct }: {
             left: `${Math.max(0, Math.min(1, displayPct)) * 100}%` as any,
             backgroundColor: fuseColor,
             opacity: fusePulse,
-            transform: [{ scale: fuseScale }],
           }]} />
         )}
       </View>
-      {isFever && (
-        <Animated.Text style={[styles.feverTag, { opacity: pulseOp }]}>FEVER!</Animated.Text>
-      )}
+      {isFever && <Text style={styles.feverTag}>FEVER!</Text>}
     </View>
   );
 }
@@ -365,14 +447,24 @@ export default function PuzzleGrid({ onAttack }: {
   onAttack?: (element: Element) => void;
 }) {
   const {
-    grid, linkPath, feverGauge, isFever, feverSecsLeft, feverTimerPct,
-    startLink, extendLink, endLink, handleBombTap, attackEvents, blockBreakEvent,
-    combatHits, isPuzzleLocked,
+    grid, giants, linkPath, feverGauge, isFever, feverSecsLeft, feverTimerPct,
+    startLink, extendLink, endLink, handleGiantTap, attackEvents,
+    blockBreakEvent, combatHits, isPuzzleLocked, lockedColors, battlePhase,
   } = useGame();
+
   const isPuzzleLockedRef = useRef(isPuzzleLocked);
   useEffect(() => { isPuzzleLockedRef.current = isPuzzleLocked; }, [isPuzzleLocked]);
 
-  // Ally hit flash
+  // Puzzle dim during BOSS_PHASE
+  const dimAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(dimAnim, {
+      toValue: battlePhase === "BOSS_PHASE" ? 0.38 : 0,
+      duration: 220, useNativeDriver: true,
+    }).start();
+  }, [battlePhase]);
+
+  // Ally hit red flash
   const allyFlashOp  = useRef(new Animated.Value(0)).current;
   const lastHitIdRef = useRef<string | null>(null);
   const flashAnimRef = useRef<Animated.CompositeAnimation | null>(null);
@@ -400,7 +492,7 @@ export default function PuzzleGrid({ onAttack }: {
     const newEffects = blockBreakEvent.items.map((item) => ({
       id: `${blockBreakEvent.id}-${item.row}-${item.col}`,
       row: item.row, col: item.col,
-      color: BLOCK_PALETTE[item.color].base,
+      color: BLOCK_PALETTE[item.color]?.base ?? "#FF4B7E",
     }));
     setBreakEffects((prev) => [...prev, ...newEffects]);
     const ids = new Set(newEffects.map((e) => e.id));
@@ -410,19 +502,21 @@ export default function PuzzleGrid({ onAttack }: {
     return () => clearTimeout(timer);
   }, [blockBreakEvent]);
 
-  const startLinkRef  = useRef(startLink);
-  const extendLinkRef = useRef(extendLink);
-  const endLinkRef    = useRef(endLink);
-  const handleBombRef = useRef(handleBombTap);
-  const gridRef       = useRef(grid);
-  const onAttackRef   = useRef(onAttack);
+  const startLinkRef    = useRef(startLink);
+  const extendLinkRef   = useRef(extendLink);
+  const endLinkRef      = useRef(endLink);
+  const handleGiantRef  = useRef(handleGiantTap);
+  const gridRef         = useRef(grid);
+  const giantsRef       = useRef(giants);
+  const onAttackRef     = useRef(onAttack);
 
-  useEffect(() => { startLinkRef.current  = startLink;    }, [startLink]);
-  useEffect(() => { extendLinkRef.current = extendLink;   }, [extendLink]);
-  useEffect(() => { endLinkRef.current    = endLink;      }, [endLink]);
-  useEffect(() => { handleBombRef.current = handleBombTap;}, [handleBombTap]);
-  useEffect(() => { gridRef.current       = grid;         }, [grid]);
-  useEffect(() => { onAttackRef.current   = onAttack;     }, [onAttack]);
+  useEffect(() => { startLinkRef.current    = startLink;    }, [startLink]);
+  useEffect(() => { extendLinkRef.current   = extendLink;   }, [extendLink]);
+  useEffect(() => { endLinkRef.current      = endLink;      }, [endLink]);
+  useEffect(() => { handleGiantRef.current  = handleGiantTap; }, [handleGiantTap]);
+  useEffect(() => { gridRef.current         = grid;         }, [grid]);
+  useEffect(() => { giantsRef.current       = giants;       }, [giants]);
+  useEffect(() => { onAttackRef.current     = onAttack;     }, [onAttack]);
 
   const lastEventIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -448,13 +542,24 @@ export default function PuzzleGrid({ onAttack }: {
   const draggedRef    = useRef(false);
 
   const pageToCell = useCallback((pageX: number, pageY: number): [number, number] | null => {
-    const lx = pageX - gridPosRef.current.x;
-    const ly = pageY - gridPosRef.current.y;
+    const lx = pageX - gridPosRef.current.x - CONTAINER_PADDING;
+    const ly = pageY - gridPosRef.current.y - CONTAINER_PADDING;
     if (lx < 0 || ly < 0) return null;
     const col = Math.floor(lx / (CELL_SIZE + CELL_GAP));
     const row = Math.floor(ly / (CELL_SIZE + CELL_GAP));
     if (row < 0 || row >= GRID_ROWS || col < 0 || col >= GRID_COLS) return null;
     return [row, col];
+  }, []);
+
+  // Check if a cell position is inside any giant block
+  const hitGiant = useCallback((row: number, col: number): GiantBlock | null => {
+    const gs = giantsRef.current;
+    for (const g of gs) {
+      if (row >= g.row && row < g.row + g.size && col >= g.col && col < g.col + g.size) {
+        return g;
+      }
+    }
+    return null;
   }, []);
 
   const panResponder = useRef(
@@ -476,37 +581,42 @@ export default function PuzzleGrid({ onAttack }: {
           col: cell?.[1] ?? -1,
         };
         if (cell) {
-          const b = gridRef.current[cell[0]]?.[cell[1]];
-          if (b && !b.isBomb) startLinkRef.current(cell[0], cell[1]);
+          const [r, c]  = cell;
+          const giant   = hitGiant(r, c);
+          const b = gridRef.current[r]?.[c];
+          // Don't start link on obstacle2 or giant_part
+          if (!giant && b && b.kind !== "obstacle2" && b.kind !== "giant_part") {
+            startLinkRef.current(r, c);
+          }
         }
       },
 
-      onPanResponderMove: (evt, gs) => {
+      onPanResponderMove: (evt) => {
         const { pageX, pageY } = evt.nativeEvent;
         const dx = pageX - lastMovePos.current.x;
         const dy = pageY - lastMovePos.current.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
-
-        // Use larger step threshold to avoid intermediate horizontal snapping
-        // This fixes diagonal connections being "magnetically" pulled to horizontal blocks
-        if (dist > CELL_SIZE * 0.6) {
+        if (dist > CELL_SIZE * 0.55) {
           const cell = pageToCell(pageX, pageY);
-          if (cell) { extendLinkRef.current(cell[0], cell[1]); playLink(); }
+          if (cell) { extendLinkRef.current(cell[0], cell[1]); }
           lastMovePos.current = { x: pageX, y: pageY };
           draggedRef.current = true;
         }
-
-        if (Math.abs(gs.dx) > 7 || Math.abs(gs.dy) > 7) draggedRef.current = true;
+        if (Math.abs(evt.nativeEvent.pageX - touchStartRef.current.pageX) > 7 ||
+            Math.abs(evt.nativeEvent.pageY - touchStartRef.current.pageY) > 7) {
+          draggedRef.current = true;
+        }
       },
 
       onPanResponderRelease: (_evt, gs) => {
         const { row, col } = touchStartRef.current;
         const isTap = !draggedRef.current || (Math.abs(gs.dx) < 10 && Math.abs(gs.dy) < 10);
         if (isTap && row >= 0 && col >= 0) {
-          const b = gridRef.current[row]?.[col];
-          if (b?.isBomb) {
+          // Check if tapping a giant block
+          const giant = hitGiant(row, col);
+          if (giant) {
             endLinkRef.current();
-            handleBombRef.current(row, col);
+            handleGiantRef.current(giant.id);
             return;
           }
         }
@@ -525,6 +635,18 @@ export default function PuzzleGrid({ onAttack }: {
 
   const chainCount = linkPath.length;
 
+  // Get chain color for lightning display
+  const chainColor: string = (() => {
+    for (let i = linkPath.length - 1; i >= 0; i--) {
+      const [r, c] = linkPath[i];
+      const cell = grid[r]?.[c];
+      if (cell?.kind === "normal") {
+        return BLOCK_PALETTE[(cell as any).color]?.base ?? "#4DF";
+      }
+    }
+    return "#4DFFFF";
+  })();
+
   return (
     <View style={styles.wrapper}>
       <View style={[styles.gridCard, { position: "relative" }]} {...panResponder.panHandlers}>
@@ -536,6 +658,7 @@ export default function PuzzleGrid({ onAttack }: {
           {grid.map((row, ri) => (
             <View key={ri} style={styles.gridRow}>
               {row.map((cell, ci) => {
+                // Empty
                 if (!cell) return (
                   <View key={ci} style={{
                     width: CELL_SIZE, height: CELL_SIZE,
@@ -543,18 +666,53 @@ export default function PuzzleGrid({ onAttack }: {
                     backgroundColor: "rgba(0,0,0,0.06)",
                   }} />
                 );
-                return (
-                  <BlockCell
+                // Giant part — render as empty placeholder (giant overlay covers it)
+                if (cell.kind === "giant_part") return (
+                  <View key={ci} style={{
+                    width: CELL_SIZE, height: CELL_SIZE,
+                    borderRadius: BORDER_RADIUS,
+                    backgroundColor: "rgba(255,220,50,0.15)",
+                  }} />
+                );
+                // Obstacle 2 — dark gray stone
+                if (cell.kind === "obstacle2") return (
+                  <View key={`${ri}-${ci}`}><Obstacle2Cell /></View>
+                );
+                // Obstacle 1 — colored + boss thumbnail + hp number
+                if (cell.kind === "obstacle1") return (
+                  <Obstacle1Cell
                     key={`${ri}-${ci}`}
-                    block={cell}
+                    block={cell as Obstacle1Block}
                     isSelected={isLast(ri, ci)}
                     isPath={isInPath(ri, ci) && !isLast(ri, ci)}
+                  />
+                );
+                // Normal block
+                const normal = cell as any;
+                const isLocked = lockedColors.includes(normal.color as BlockColor);
+                return (
+                  <NormalBlockCell
+                    key={`${ri}-${ci}`}
+                    block={normal}
+                    isSelected={isLast(ri, ci)}
+                    isPath={isInPath(ri, ci) && !isLast(ri, ci)}
+                    isLocked={isLocked}
                   />
                 );
               })}
             </View>
           ))}
-          <LightningLine path={linkPath} />
+
+          {/* Giant block overlays */}
+          {giants.map((g) => (
+            <GiantBlockOverlay
+              key={g.id}
+              giant={g}
+              onTap={() => handleGiantTap(g.id)}
+            />
+          ))}
+
+          <LightningLine path={linkPath} color={chainColor} />
           {breakEffects.map((e) => (
             <BlockBreakEffect key={e.id} row={e.row} col={e.col} color={e.color} />
           ))}
@@ -562,9 +720,24 @@ export default function PuzzleGrid({ onAttack }: {
 
         {chainCount >= 3 && (
           <View style={styles.mergeBadge}>
-            <Text style={styles.mergeText}>{chainCount}개 연결!</Text>
+            <Text style={styles.mergeText}>
+              {chainCount >= 12 ? `⭐ ${chainCount}개 → 3×3 GIANT!` :
+               chainCount >= 6  ? `✦ ${chainCount}개 → 2×2 GIANT!` :
+               `${chainCount}개 연결!`}
+            </Text>
           </View>
         )}
+
+        {/* Boss phase dim overlay */}
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, {
+            backgroundColor: "#000000",
+            opacity: dimAnim,
+            borderRadius: 18,
+            zIndex: 50,
+          }]}
+        />
 
         {/* Ally hit red flash */}
         <Animated.View
@@ -593,11 +766,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    ...(Platform.OS === "web" ? {
-      cursor: "crosshair",
-      userSelect: "none",
-      touchAction: "none",
-    } as any : {}),
+    ...(Platform.OS === "web" ? { cursor: "crosshair", userSelect: "none", touchAction: "none" } as any : {}),
   },
   gridInner: {
     backgroundColor: "#C8D0E8",
@@ -605,6 +774,7 @@ const styles = StyleSheet.create({
     padding: CONTAINER_PADDING,
     borderWidth: 2,
     borderColor: "#B0BADC",
+    position: "relative",
   },
   gridRow: {
     flexDirection: "row",
@@ -626,25 +796,96 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
+    borderWidth: 1.5,
+    borderColor: "rgba(255,255,255,0.42)",
   },
   levelNum: {
     fontWeight: "900",
-    fontSize: Math.round(CELL_SIZE * 0.42),
+    fontSize: Math.round(CELL_SIZE * 0.36),
+    lineHeight: Math.round(CELL_SIZE * 0.38),
   },
-  hpIcon: {
-    fontSize: Math.round(CELL_SIZE * 0.45),
-  },
-  bombEmoji: {
-    fontSize: Math.round(CELL_SIZE * 0.4),
-  },
-  rainbowIcon: {
-    fontSize: Math.round(CELL_SIZE * 0.44),
+  elemEmoji: {
+    fontSize: Math.round(CELL_SIZE * 0.28),
+    lineHeight: Math.round(CELL_SIZE * 0.32),
   },
   sparkleRing: {
     position: "absolute",
     top: -4, bottom: -4, left: -4, right: -4,
     borderWidth: 2.5,
+    borderColor: "#FFFFFF",
   },
+  lockOverlay: {
+    position: "absolute",
+    top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: BORDER_RADIUS,
+    backgroundColor: "rgba(0,0,0,0.35)",
+  },
+  lockIcon: {
+    fontSize: Math.round(CELL_SIZE * 0.35),
+  },
+  // Obstacle 1
+  obs1BossThumb: {
+    alignItems: "center",
+    marginBottom: 2,
+  },
+  obs1BossEmoji: {
+    fontSize: Math.round(CELL_SIZE * 0.38),
+  },
+  obs1HpBadge: {
+    backgroundColor: "rgba(0,0,0,0.5)",
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 0,
+  },
+  obs1HpNum: {
+    fontSize: Math.round(CELL_SIZE * 0.28),
+    fontWeight: "900",
+    color: "#FFF",
+  },
+  // Obstacle 2
+  obs2Icon: {
+    fontSize: Math.round(CELL_SIZE * 0.45),
+  },
+  // Giant block
+  giantBlock: {
+    borderWidth: 3,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+    overflow: "hidden",
+  },
+  giantInner: {
+    alignItems: "center",
+    gap: 2,
+  },
+  giantEmoji: {
+    fontSize: CELL_SIZE * 0.9,
+  },
+  giantLabel: {
+    fontSize: 10,
+    fontWeight: "900",
+    color: "#FFF",
+    letterSpacing: 0.8,
+    textShadowColor: "rgba(0,0,0,0.5)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  giantTapHint: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: "rgba(255,255,255,0.85)",
+    letterSpacing: 0.5,
+  },
+  giantCornerGlow: {
+    position: "absolute",
+    top: -20, left: -20,
+    width: 50, height: 50,
+    borderRadius: 25,
+    opacity: 0.4,
+  },
+  // Merge badge
   mergeBadge: {
     position: "absolute",
     bottom: 12,
@@ -659,6 +900,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontSize: 12,
   },
+  // Fever gauge
   gaugeRow: {
     flexDirection: "row",
     alignItems: "center",

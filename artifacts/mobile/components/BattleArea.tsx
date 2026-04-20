@@ -5,7 +5,6 @@ import {
   Modal,
   PanResponder,
   Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -13,15 +12,14 @@ import {
 } from "react-native";
 import { getMasterVolume, setMasterVolume } from "@/utils/SoundManager";
 import { setBGMVolume } from "@/utils/AudioManager";
-import { useLocalSearchParams } from "expo-router";
 import Svg, { Circle, G, Line, Polygon, Rect } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PixelBoss from "@/components/PixelBoss";
-import { useGame } from "@/context/GameContext";
+import { useGame, GRAK_SKILLS } from "@/context/GameContext";
 
 const { width: W } = Dimensions.get("window");
 
-// ─── Bright neon geometric background ────────────────────────────────────────
+// ─── Neon geometric background ────────────────────────────────────────────────
 
 function NeonGeoBg({ w, h }: { w: number; h: number }) {
   if (w <= 0 || h <= 0) return null;
@@ -39,11 +37,11 @@ function NeonGeoBg({ w, h }: { w: number; h: number }) {
   ));
 
   const accents = [
-    { x1: 0,    y1: h * 0.12, x2: w * 0.68, y2: 0,    color: "#00CCFF", op: 0.55, sw: 2.0 },
-    { x1: w,    y1: h * 0.30, x2: w * 0.08, y2: h,    color: "#FF44CC", op: 0.50, sw: 2.0 },
-    { x1: w*0.3,y1: 0,        x2: w,        y2: h*0.6, color: "#00CCFF", op: 0.28, sw: 1.0 },
-    { x1: 0,    y1: h * 0.72, x2: w * 0.85, y2: h,    color: "#FF44CC", op: 0.28, sw: 1.0 },
-    { x1: w*0.5,y1: 0,        x2: 0,        y2: h*0.5, color: "#7700FF", op: 0.22, sw: 0.8 },
+    { x1: 0,     y1: h * 0.12, x2: w * 0.68, y2: 0,     color: "#00CCFF", op: 0.55, sw: 2.0 },
+    { x1: w,     y1: h * 0.30, x2: w * 0.08, y2: h,     color: "#FF44CC", op: 0.50, sw: 2.0 },
+    { x1: w*0.3, y1: 0,        x2: w,         y2: h*0.6, color: "#00CCFF", op: 0.28, sw: 1.0 },
+    { x1: 0,     y1: h * 0.72, x2: w * 0.85, y2: h,     color: "#FF44CC", op: 0.28, sw: 1.0 },
+    { x1: w*0.5, y1: 0,        x2: 0,         y2: h*0.5, color: "#7700FF", op: 0.22, sw: 0.8 },
   ];
 
   const dots: JSX.Element[] = [];
@@ -54,15 +52,13 @@ function NeonGeoBg({ w, h }: { w: number; h: number }) {
       const bright = (r + c) % 6 === 0;
       dots.push(
         <Circle key={`d${r}_${c}`} cx={cx} cy={cy} r={neon ? 3.5 : 1.5}
-          fill={bright ? "#FF44CC" : neon ? "#00CCFF" : "#AACCFF"} opacity={neon ? 0.75 : 0.35} />,
+          fill={bright ? "#FF44CC" : neon ? "#00CCFF" : "#AACCFF"}
+          opacity={neon ? 0.75 : 0.35} />,
       );
-      if (bright) {
-        dots.push(<Circle key={`g${r}_${c}`} cx={cx} cy={cy} r={10}
-          fill="#FF44CC" opacity={0.12} />);
-      } else if (neon) {
-        dots.push(<Circle key={`gn${r}_${c}`} cx={cx} cy={cy} r={7}
-          fill="#00CCFF" opacity={0.10} />);
-      }
+      if (bright)
+        dots.push(<Circle key={`g${r}_${c}`} cx={cx} cy={cy} r={10} fill="#FF44CC" opacity={0.12} />);
+      else if (neon)
+        dots.push(<Circle key={`gn${r}_${c}`} cx={cx} cy={cy} r={7} fill="#00CCFF" opacity={0.10} />);
     }
   }
 
@@ -78,10 +74,7 @@ function NeonGeoBg({ w, h }: { w: number; h: number }) {
       const a = (Math.PI / 3) * k - Math.PI / 6;
       return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
     }).join(" ");
-    return (
-      <Polygon key={`hex${i}`} points={pts}
-        fill="none" stroke={color} strokeWidth={1.4} opacity={0.5} />
-    );
+    return <Polygon key={`hex${i}`} points={pts} fill="none" stroke={color} strokeWidth={1.4} opacity={0.5} />;
   });
 
   return (
@@ -103,8 +96,7 @@ function NeonGeoBg({ w, h }: { w: number; h: number }) {
 // ─── Animated HP bar ──────────────────────────────────────────────────────────
 
 function AnimatedHpBar({
-  current, max, color,
-  bgColor = "#DDEEFF", height = 13, showText = true,
+  current, max, color, bgColor = "#DDEEFF", height = 13, showText = true,
 }: {
   current: number; max: number; color: string;
   bgColor?: string; height?: number; showText?: boolean;
@@ -129,56 +121,59 @@ function AnimatedHpBar({
   );
 }
 
-// ─── Rage bar — gray/black palette, flashes red at 100% ───────────────────────
+// ─── Boss Count Display (replaces Rage bar) ───────────────────────────────────
 
-function RageBar({ current, max }: { current: number; max: number }) {
-  const pct     = current / max;
-  const anim    = useRef(new Animated.Value(pct)).current;
-  const pulseOp = useRef(new Animated.Value(1)).current;
-  const flashBg = useRef(new Animated.Value(0)).current;
-  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
+function BossCountDisplay() {
+  const { boss } = useGame();
+  const { count, maxCount, isEnraged, skillIndex } = boss;
+  const nextSkill = GRAK_SKILLS[skillIndex];
 
+  const enrageAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(anim, { toValue: pct, duration: 300, useNativeDriver: false }).start();
-  }, [pct]);
-
-  useEffect(() => {
-    loopRef.current?.stop();
-    if (pct >= 1) {
-      loopRef.current = Animated.loop(Animated.sequence([
-        Animated.timing(pulseOp, { toValue: 0.15, duration: 120, useNativeDriver: true }),
-        Animated.timing(pulseOp, { toValue: 1,    duration: 120, useNativeDriver: true }),
+    if (isEnraged) {
+      const loop = Animated.loop(Animated.sequence([
+        Animated.timing(enrageAnim, { toValue: 1,   duration: 400, useNativeDriver: true }),
+        Animated.timing(enrageAnim, { toValue: 0.3, duration: 400, useNativeDriver: true }),
       ]));
-      loopRef.current.start();
-    } else if (pct > 0.75) {
-      loopRef.current = Animated.loop(Animated.sequence([
-        Animated.timing(pulseOp, { toValue: 0.45, duration: 280, useNativeDriver: true }),
-        Animated.timing(pulseOp, { toValue: 1,    duration: 280, useNativeDriver: true }),
-      ]));
-      loopRef.current.start();
-    } else {
-      pulseOp.setValue(1);
+      loop.start();
+      return () => loop.stop();
     }
-    return () => loopRef.current?.stop();
-  }, [pct >= 1, pct > 0.75]);
-
-  // Fill color: gradient from gray → charcoal → black
-  const fillColor = pct < 0.5 ? "#888888" : pct < 0.8 ? "#444444" : "#111111";
+    enrageAnim.setValue(0);
+  }, [isEnraged]);
 
   return (
-    <View style={styles.rageRow}>
-      <Text style={styles.rageLabel}>💀 RAGE</Text>
-      <Animated.View style={[styles.rageBarWrap, { opacity: pulseOp }]}>
-        <View style={styles.rageBarBg}>
-          <Animated.View style={[styles.rageBarFill, {
-            backgroundColor: fillColor,
-            width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-          }]} />
+    <View style={styles.countRow}>
+      {/* Count circles */}
+      <View style={styles.countLeft}>
+        <Text style={[styles.countLabel, isEnraged && { color: "#FF2222" }]}>
+          {isEnraged ? "💢 광폭화" : "⏱ 카운트"}
+        </Text>
+        <View style={styles.countDots}>
+          {Array.from({ length: maxCount }, (_, i) => {
+            const filled = i < count;
+            return (
+              <Animated.View
+                key={i}
+                style={[
+                  styles.countDot,
+                  filled
+                    ? { backgroundColor: isEnraged ? "#FF2222" : "#EF4444" }
+                    : { backgroundColor: "#DDDDDD" },
+                  isEnraged && filled && { opacity: enrageAnim },
+                ]}
+              />
+            );
+          })}
         </View>
-      </Animated.View>
-      {pct >= 1 && (
-        <Text style={styles.rageFullText}>💢</Text>
-      )}
+        <Text style={styles.countNum}>{count} / {maxCount}</Text>
+      </View>
+
+      {/* Next skill preview */}
+      <View style={styles.skillPreview}>
+        <Text style={styles.skillPreviewLabel}>다음 스킬</Text>
+        <Text style={styles.skillPreviewName} numberOfLines={1}>{nextSkill.name}</Text>
+        <Text style={styles.skillPreviewDesc} numberOfLines={2}>{nextSkill.desc}</Text>
+      </View>
     </View>
   );
 }
@@ -253,16 +248,11 @@ function BattleMenuModal({ visible, onClose }: { visible: boolean; onClose: () =
   const [vol, setVol] = useState(getMasterVolume());
   const [showQuit, setShowQuit] = useState(false);
 
-  const handleVol = (v: number) => {
-    setVol(v);
-    setMasterVolume(v);
-    setBGMVolume(v);
-  };
+  const handleVol = (v: number) => { setVol(v); setMasterVolume(v); setBGMVolume(v); };
 
   const handleQuitConfirm = () => {
     setShowQuit(false);
     onClose();
-    // Navigate home after brief defeat delay
     setTimeout(() => {
       const { router } = require("expo-router");
       router.replace("/");
@@ -287,18 +277,13 @@ function BattleMenuModal({ visible, onClose }: { visible: boolean; onClose: () =
               <VolumeSlider value={vol} onChange={handleVol} />
             </View>
             <View style={mStyles.divider} />
-            <TouchableOpacity
-              style={mStyles.quitBtn}
-              onPress={() => setShowQuit(true)}
-              activeOpacity={0.8}
-            >
+            <TouchableOpacity style={mStyles.quitBtn} onPress={() => setShowQuit(true)} activeOpacity={0.8}>
               <Text style={mStyles.quitTxt}>🚪 전투 종료</Text>
             </TouchableOpacity>
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
 
-      {/* Quit confirmation */}
       <Modal visible={showQuit} transparent animationType="fade" onRequestClose={() => setShowQuit(false)}>
         <View style={mStyles.overlay}>
           <View style={mStyles.confirmCard}>
@@ -320,59 +305,48 @@ function BattleMenuModal({ visible, onClose }: { visible: boolean; onClose: () =
 }
 
 const mStyles = StyleSheet.create({
-  overlay:     { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
-  card:        { width: "100%", maxWidth: 340, backgroundColor: "#FFFFFF", borderRadius: 20, padding: 22, elevation: 10 },
-  header:      { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  title:       { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
-  closeBtn:    { width: 28, height: 28, borderRadius: 14, backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center" },
-  closeTxt:    { fontSize: 14, color: "#555", fontWeight: "700" },
-  divider:     { height: 1, backgroundColor: "#EEEEEE", marginVertical: 14 },
-  section:     { gap: 10 },
-  sectionTitle:{ fontSize: 14, fontWeight: "800", color: "#1A1A3E" },
-  sectionLabel:{ fontSize: 12, color: "#7788AA", fontWeight: "600" },
-  sliderRow:   { flexDirection: "row", alignItems: "center", gap: 10 },
-  sliderTrack: { height: 8, backgroundColor: "#E0E0EE", borderRadius: 4, position: "relative", justifyContent: "center" },
-  sliderFill:  { position: "absolute", left: 0, top: 0, bottom: 0, backgroundColor: "#7C3AED", borderRadius: 4 },
-  sliderThumb: { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFF", borderWidth: 2, borderColor: "#7C3AED", top: -8, shadowColor: "#7C3AED", shadowRadius: 4, shadowOpacity: 0.4, elevation: 4 },
-  sliderIcon:  { fontSize: 16 },
-  sliderPct:   { fontSize: 12, fontWeight: "700", color: "#445566", width: 34 },
-  quitBtn: { marginTop: 4, paddingVertical: 12, backgroundColor: "#FEE2E2", borderRadius: 12, alignItems: "center" },
-  quitTxt: { fontSize: 14, fontWeight: "800", color: "#DC2626" },
-  confirmCard: { width: "90%", maxWidth: 320, backgroundColor: "#FFF", borderRadius: 20, padding: 24, gap: 14, alignItems: "center" },
-  confirmTitle:{ fontSize: 16, fontWeight: "900", color: "#1A1A3E", textAlign: "center" },
-  confirmSub:  { fontSize: 12, color: "#DC2626", fontWeight: "600", textAlign: "center" },
-  confirmBtns: { flexDirection: "row", gap: 12, width: "100%" },
-  confirmNo:   { flex: 1, backgroundColor: "#F0F0F8", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
-  confirmNoTxt:{ fontSize: 14, fontWeight: "700", color: "#334155" },
-  confirmYes:  { flex: 1, backgroundColor: "#DC2626", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  overlay:      { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
+  card:         { width: "100%", maxWidth: 340, backgroundColor: "#FFFFFF", borderRadius: 20, padding: 22, elevation: 10 },
+  header:       { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  title:        { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
+  closeBtn:     { width: 28, height: 28, borderRadius: 14, backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center" },
+  closeTxt:     { fontSize: 14, color: "#555", fontWeight: "700" },
+  divider:      { height: 1, backgroundColor: "#EEEEEE", marginVertical: 14 },
+  section:      { gap: 10 },
+  sectionTitle: { fontSize: 14, fontWeight: "800", color: "#1A1A3E" },
+  sectionLabel: { fontSize: 12, color: "#7788AA", fontWeight: "600" },
+  sliderRow:    { flexDirection: "row", alignItems: "center", gap: 10 },
+  sliderTrack:  { height: 8, backgroundColor: "#E0E0EE", borderRadius: 4, position: "relative", justifyContent: "center" },
+  sliderFill:   { position: "absolute", left: 0, top: 0, bottom: 0, backgroundColor: "#7C3AED", borderRadius: 4 },
+  sliderThumb:  { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFF", borderWidth: 2, borderColor: "#7C3AED", top: -8 },
+  sliderIcon:   { fontSize: 16 },
+  sliderPct:    { fontSize: 12, fontWeight: "700", color: "#445566", width: 34 },
+  quitBtn:      { marginTop: 4, paddingVertical: 12, backgroundColor: "#FEE2E2", borderRadius: 12, alignItems: "center" },
+  quitTxt:      { fontSize: 14, fontWeight: "800", color: "#DC2626" },
+  confirmCard:  { width: "90%", maxWidth: 320, backgroundColor: "#FFF", borderRadius: 20, padding: 24, gap: 14, alignItems: "center" },
+  confirmTitle: { fontSize: 16, fontWeight: "900", color: "#1A1A3E", textAlign: "center" },
+  confirmSub:   { fontSize: 12, color: "#DC2626", fontWeight: "600", textAlign: "center" },
+  confirmBtns:  { flexDirection: "row", gap: 12, width: "100%" },
+  confirmNo:    { flex: 1, backgroundColor: "#F0F0F8", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  confirmNoTxt: { fontSize: 14, fontWeight: "700", color: "#334155" },
+  confirmYes:   { flex: 1, backgroundColor: "#DC2626", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
   confirmYesTxt:{ fontSize: 14, fontWeight: "900", color: "#FFF" },
 });
 
-// ─── Boss info modal — includes ATK stat + updated normal attack desc ─────────
+// ─── Boss info modal ──────────────────────────────────────────────────────────
 
-function BossInfoModal({ visible, boss, bossType, onClose }: {
-  visible: boolean;
-  boss: { hp: number; maxHp: number; atk: number; def: number; rage: number; maxRage: number };
-  bossType: number;
-  onClose: () => void;
-}) {
-  const bossNames = ["다크 드래곤", "아이스 위저드", "라바 골렘", "섀도우 나이트", "썬더 이글"];
-  const bossName  = bossNames[bossType % bossNames.length];
+function BossInfoModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { boss } = useGame();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalCard}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>👾 적군 정보</Text>
+            <Text style={styles.modalTitle}>👾 대지진의 거인, 그락</Text>
             <TouchableOpacity onPress={onClose} style={styles.modalCloseBtn}>
               <Text style={styles.modalCloseTxt}>✕</Text>
             </TouchableOpacity>
-          </View>
-
-          <View style={styles.bossPortrait}>
-            <PixelBoss bossAnim="idle" bossType={bossType} />
-            <Text style={styles.bossPortraitName}>{bossName}</Text>
           </View>
 
           <View style={styles.statGrid}>
@@ -386,30 +360,35 @@ function BossInfoModal({ visible, boss, bossType, onClose }: {
             </View>
             <View style={styles.statRow}>
               <Text style={styles.statKey}>🛡️ DEF</Text>
-              <Text style={styles.statVal}>{boss.def}</Text>
+              <Text style={styles.statVal}>{boss.def.toLocaleString()}</Text>
             </View>
             <View style={styles.statRow}>
-              <Text style={styles.statKey}>⚡ RAGE</Text>
-              <Text style={styles.statVal}>{boss.maxRage}</Text>
+              <Text style={styles.statKey}>⚡ 속성</Text>
+              <Text style={styles.statVal}>빛</Text>
+            </View>
+            <View style={styles.statRow}>
+              <Text style={styles.statKey}>⏱ 기본 카운트</Text>
+              <Text style={styles.statVal}>{boss.maxCount} (광폭화 시 2)</Text>
             </View>
           </View>
 
           <View style={styles.skillSection}>
-            <Text style={styles.skillHeader}>🗡️ 스킬 정보</Text>
-            <View style={styles.skillItem}>
-              <Text style={styles.skillName}>일반 공격</Text>
-              <Text style={styles.skillDesc}>
-                RAGE 게이지가 10% 증가할 때마다 자동 발동.{"\n"}
-                랜덤 아군 1명에게 {boss.atk.toLocaleString()} 고정 데미지를 줍니다.
-              </Text>
-            </View>
-            <View style={[styles.skillItem, styles.skillItemBoss]}>
-              <Text style={[styles.skillName, { color: "#DC2626" }]}>천지개벽 ⚡</Text>
-              <Text style={styles.skillDesc}>
-                RAGE 게이지가 가득 찰 때 발동.{"\n"}
-                전체 아군에게 10,000 고정 데미지를 줍니다.
-              </Text>
-            </View>
+            <Text style={styles.skillHeader}>🗡️ 스킬 순환 (카운트 0마다)</Text>
+            {GRAK_SKILLS.map((sk, i) => (
+              <View key={i} style={[styles.skillItem, i === boss.skillIndex && styles.skillItemActive]}>
+                <View style={styles.skillItemHeader}>
+                  <Text style={styles.skillOrder}>{i + 1}회차</Text>
+                  {i === boss.skillIndex && <Text style={styles.skillNext}>▶ 다음</Text>}
+                </View>
+                <Text style={styles.skillName}>{sk.name}</Text>
+                <Text style={styles.skillDesc}>{sk.desc}</Text>
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.enrageSection}>
+            <Text style={styles.skillHeader}>💢 광폭화 (HP 30% 이하)</Text>
+            <Text style={styles.skillDesc}>카운트 2로 감소, 보스 몸이 붉게 물듦.</Text>
           </View>
 
           <TouchableOpacity style={styles.modalOkBtn} onPress={onClose}>
@@ -431,7 +410,7 @@ export default function BattleArea() {
   const [showInfo, setShowInfo] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
 
-  // Boss hit white flash
+  // Boss hit flash
   const bossFlashOp  = useRef(new Animated.Value(0)).current;
   const lastHitIdRef = useRef<string | null>(null);
 
@@ -447,14 +426,21 @@ export default function BattleArea() {
     ]).start();
   }, [combatHits]);
 
-  // Determine boss type from dungeonId (route param)
-  const { dungeonId, tileType } = useLocalSearchParams<{ dungeonId: string; tileType: string }>();
-  const numericDungeonId = parseInt(String(dungeonId ?? "0"), 10) || 0;
-  const isBossTile = tileType === "boss";
-  // Boss tiles get the bigger variants (4-7), regular battles get 0-3
-  const bossType = isBossTile
-    ? 4 + (numericDungeonId % 4)
-    : numericDungeonId % 4;
+  // Enrage red overlay on boss area
+  const enrageOp = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (boss.isEnraged) {
+      Animated.loop(Animated.sequence([
+        Animated.timing(enrageOp, { toValue: 0.22, duration: 500, useNativeDriver: true }),
+        Animated.timing(enrageOp, { toValue: 0,    duration: 500, useNativeDriver: true }),
+      ])).start();
+    } else {
+      enrageOp.setValue(0);
+    }
+  }, [boss.isEnraged]);
+
+  // BossType is always Grak (fixed boss)
+  const bossType = 0;
 
   return (
     <View
@@ -466,7 +452,7 @@ export default function BattleArea() {
     >
       <NeonGeoBg w={bgSize.w} h={bgSize.h} />
 
-      {/* SCORE (left) + COMBO (absolute center) + MENU (right) */}
+      {/* Top bar */}
       <View style={styles.topBar}>
         <View>
           <Text style={styles.statLabel}>SCORE</Text>
@@ -482,25 +468,41 @@ export default function BattleArea() {
 
       {/* Boss section */}
       <View style={styles.bossSection}>
+        {/* HP bar */}
         <View style={styles.bossHpRow}>
-          <Text style={styles.bossHpLabel}>⚔️ BOSS</Text>
+          <Text style={[styles.bossHpLabel, boss.isEnraged && { color: "#FF2222" }]}>
+            {boss.isEnraged ? "💢 BOSS" : "⚔️ BOSS"}
+          </Text>
           <AnimatedHpBar
             current={boss.hp}
             max={boss.maxHp}
-            color="#EF4444"
+            color={boss.isEnraged ? "#FF2222" : "#EF4444"}
             bgColor="#FFE0E0"
             height={14}
           />
         </View>
 
+        {/* Info button */}
         <View style={styles.infoRow}>
           <TouchableOpacity style={styles.infoBtn} onPress={() => setShowInfo(true)}>
-            <Text style={styles.infoBtnText}>📋 정보 보기</Text>
+            <Text style={styles.infoBtnText}>📋 그락 정보</Text>
           </TouchableOpacity>
         </View>
 
+        {/* Boss sprite */}
         <View style={styles.bossCanvas}>
           <PixelBoss bossAnim={bossAnim} bossType={bossType} />
+          {/* Enrage red tint overlay on boss sprite */}
+          {boss.isEnraged && (
+            <Animated.View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, {
+                backgroundColor: "#FF0000",
+                opacity: enrageOp,
+                borderRadius: 12,
+              }]}
+            />
+          )}
           {boss.hp <= 0 && (
             <View style={styles.deadOverlay}>
               <Text style={styles.deadText}>DEFEATED</Text>
@@ -508,7 +510,8 @@ export default function BattleArea() {
           )}
         </View>
 
-        <RageBar current={boss.rage} max={boss.maxRage} />
+        {/* Boss count display — replaces rage bar */}
+        <BossCountDisplay />
       </View>
 
       {/* Boss hit flash overlay */}
@@ -521,7 +524,7 @@ export default function BattleArea() {
         }]}
       />
 
-      <BossInfoModal visible={showInfo} boss={boss} bossType={bossType} onClose={() => setShowInfo(false)} />
+      <BossInfoModal visible={showInfo} onClose={() => setShowInfo(false)} />
       <BattleMenuModal visible={showMenu} onClose={() => setShowMenu(false)} />
     </View>
   );
@@ -542,128 +545,59 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     zIndex: 2,
   },
-  statLabel: {
-    fontSize: 9, color: "#6688AA", fontWeight: "700", letterSpacing: 1.5,
-  },
-  statValue: {
-    fontSize: 18, color: "#1A2A4A", fontWeight: "800",
-  },
-  comboBadge: {
-    backgroundColor: "#7700FF",
-    borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4,
-    borderWidth: 1.5, borderColor: "#CC88FF",
-    marginTop: 2, alignItems: "center",
-  },
-  comboText: {
-    color: "#FFF", fontWeight: "900", fontSize: 12, letterSpacing: 0.8,
-  },
-  comboCenterWrap: {
-    position: "absolute",
-    left: 0, right: 0,
-    alignItems: "center",
-    top: 0,
-  },
-  menuBtn: {
-    width: 34, height: 34,
-    backgroundColor: "rgba(255,255,255,0.9)",
-    borderRadius: 9,
-    borderWidth: 1, borderColor: "#BBCCEE",
-    alignItems: "center", justifyContent: "center",
-  },
-  menuBtnTxt: {
-    fontSize: 18, fontWeight: "700", color: "#2244AA",
-  },
-  bossSection: {
-    flex: 1, alignItems: "center", justifyContent: "center", gap: 3, zIndex: 2,
-    paddingTop: 12,
-  },
-  bossHpRow: {
-    width: "92%", flexDirection: "row", alignItems: "center", gap: 8,
-  },
-  bossHpLabel: {
-    fontSize: 10, fontWeight: "800", color: "#DC2626", letterSpacing: 0.5, width: 52,
-  },
-  infoRow: {
-    width: "92%", alignItems: "flex-end",
-  },
-  infoBtn: {
-    backgroundColor: "#EEF4FF",
-    borderWidth: 1, borderColor: "#BBCEFF",
-    borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3,
-  },
-  infoBtnText: {
-    fontSize: 10, fontWeight: "700", color: "#3344AA",
-  },
-  hpBarWrap: {
-    flex: 1, overflow: "hidden", position: "relative", justifyContent: "center",
-  },
-  hpBarFill: { position: "absolute", left: 0, top: 0, bottom: 0 },
-  hpBarText: {
-    position: "absolute", right: 6,
-    fontSize: 8, color: "#555577", fontWeight: "700",
-  },
-  bossCanvas: { alignItems: "center", justifyContent: "center" },
-  deadOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(255,255,255,0.65)",
-    alignItems: "center", justifyContent: "center",
-  },
-  deadText: { color: "#DC2626", fontWeight: "900", fontSize: 14, letterSpacing: 3 },
+  statLabel:    { fontSize: 9, color: "#6688AA", fontWeight: "700", letterSpacing: 1.5 },
+  statValue:    { fontSize: 18, color: "#1A2A4A", fontWeight: "800" },
+  comboBadge:   { backgroundColor: "#7700FF", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1.5, borderColor: "#CC88FF", marginTop: 2, alignItems: "center" },
+  comboText:    { color: "#FFF", fontWeight: "900", fontSize: 12, letterSpacing: 0.8 },
+  comboCenterWrap: { position: "absolute", left: 0, right: 0, alignItems: "center", top: 0 },
+  menuBtn:      { width: 34, height: 34, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 9, borderWidth: 1, borderColor: "#BBCCEE", alignItems: "center", justifyContent: "center" },
+  menuBtnTxt:   { fontSize: 18, fontWeight: "700", color: "#2244AA" },
+  bossSection:  { flex: 1, alignItems: "center", justifyContent: "center", gap: 3, zIndex: 2, paddingTop: 12 },
+  bossHpRow:    { width: "92%", flexDirection: "row", alignItems: "center", gap: 8 },
+  bossHpLabel:  { fontSize: 10, fontWeight: "800", color: "#DC2626", letterSpacing: 0.5, width: 52 },
+  infoRow:      { width: "92%", alignItems: "flex-end" },
+  infoBtn:      { backgroundColor: "#EEF4FF", borderWidth: 1, borderColor: "#BBCEFF", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  infoBtnText:  { fontSize: 10, fontWeight: "700", color: "#3344AA" },
+  hpBarWrap:    { flex: 1, overflow: "hidden", position: "relative", justifyContent: "center" },
+  hpBarFill:    { position: "absolute", left: 0, top: 0, bottom: 0 },
+  hpBarText:    { position: "absolute", right: 6, fontSize: 8, color: "#555577", fontWeight: "700" },
+  bossCanvas:   { alignItems: "center", justifyContent: "center", position: "relative" },
+  deadOverlay:  { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(255,255,255,0.65)", alignItems: "center", justifyContent: "center" },
+  deadText:     { color: "#DC2626", fontWeight: "900", fontSize: 14, letterSpacing: 3 },
 
-  // Rage bar — gray/black theme
-  rageRow: {
-    width: "92%", flexDirection: "row", alignItems: "center", gap: 8,
-  },
-  rageLabel: {
-    fontSize: 9, fontWeight: "800", color: "#555555", letterSpacing: 0.5, width: 52,
-  },
-  rageBarWrap: { flex: 1 },
-  rageBarBg: {
-    height: 8, backgroundColor: "#CCCCCC", borderRadius: 4, overflow: "hidden",
-    borderWidth: 1, borderColor: "#999999",
-  },
-  rageBarFill: { height: "100%", borderRadius: 4 },
-  rageFullText: { color: "#111111", fontWeight: "900", fontSize: 16, letterSpacing: 1 },
+  // Boss count display
+  countRow:     { width: "92%", flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 },
+  countLeft:    { alignItems: "center", gap: 2, minWidth: 70 },
+  countLabel:   { fontSize: 9, fontWeight: "800", color: "#EF4444", letterSpacing: 0.5 },
+  countDots:    { flexDirection: "row", gap: 5 },
+  countDot:     { width: 14, height: 14, borderRadius: 7 },
+  countNum:     { fontSize: 10, fontWeight: "900", color: "#EF4444" },
+  skillPreview: { flex: 1, backgroundColor: "#FFF5F5", borderRadius: 10, padding: 7, borderWidth: 1, borderColor: "#FFCCCC" },
+  skillPreviewLabel: { fontSize: 8, color: "#999", fontWeight: "700", marginBottom: 1 },
+  skillPreviewName:  { fontSize: 11, fontWeight: "900", color: "#DC2626", marginBottom: 1 },
+  skillPreviewDesc:  { fontSize: 9,  color: "#554444", lineHeight: 12 },
 
   // Boss info modal
-  modalOverlay: {
-    flex: 1, backgroundColor: "rgba(0,0,0,0.55)",
-    alignItems: "center", justifyContent: "center", padding: 20,
-  },
-  modalCard: {
-    width: "100%", maxWidth: 360,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20, padding: 20,
-    borderWidth: 2, borderColor: "#EEF0FF",
-  },
-  modalHeader: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12,
-  },
-  modalTitle: { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
-  modalCloseBtn: {
-    width: 28, height: 28, borderRadius: 14,
-    backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center",
-  },
-  modalCloseTxt: { fontSize: 14, color: "#555", fontWeight: "700" },
-  bossPortrait: { alignItems: "center", marginBottom: 12 },
-  bossPortraitName: { fontSize: 14, fontWeight: "800", color: "#1A1A3E", marginTop: 4 },
-  statGrid: {
-    backgroundColor: "#F8F9FF", borderRadius: 12, padding: 10, marginBottom: 12, gap: 6,
-  },
-  statRow: { flexDirection: "row", justifyContent: "space-between" },
-  statKey: { fontSize: 12, color: "#6677AA", fontWeight: "600" },
-  statVal: { fontSize: 12, color: "#1A1A3E", fontWeight: "800" },
-  skillSection: { marginBottom: 14, gap: 8 },
-  skillHeader: { fontSize: 13, fontWeight: "900", color: "#1A1A3E" },
-  skillItem: {
-    backgroundColor: "#F0F4FF", borderRadius: 10, padding: 10,
-    borderLeftWidth: 3, borderLeftColor: "#7C3AED",
-  },
-  skillItemBoss: { borderLeftColor: "#DC2626", backgroundColor: "#FFF0F0" },
-  skillName: { fontSize: 12, fontWeight: "800", color: "#3344AA", marginBottom: 2 },
-  skillDesc: { fontSize: 11, color: "#445566", lineHeight: 16 },
-  modalOkBtn: {
-    backgroundColor: "#6C3AED", borderRadius: 12, paddingVertical: 12, alignItems: "center",
-  },
-  modalOkTxt: { color: "#FFFFFF", fontWeight: "900", fontSize: 14, letterSpacing: 0.5 },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: 20 },
+  modalCard:    { width: "100%", maxWidth: 360, backgroundColor: "#FFFFFF", borderRadius: 20, padding: 20, borderWidth: 2, borderColor: "#EEF0FF", maxHeight: "90%" },
+  modalHeader:  { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
+  modalTitle:   { fontSize: 16, fontWeight: "900", color: "#1A1A3E", flex: 1 },
+  modalCloseBtn:{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center" },
+  modalCloseTxt:{ fontSize: 14, color: "#555", fontWeight: "700" },
+  statGrid:     { backgroundColor: "#F8F9FF", borderRadius: 12, padding: 10, marginBottom: 12, gap: 6 },
+  statRow:      { flexDirection: "row", justifyContent: "space-between" },
+  statKey:      { fontSize: 12, color: "#6677AA", fontWeight: "600" },
+  statVal:      { fontSize: 12, color: "#1A1A3E", fontWeight: "800" },
+  skillSection: { marginBottom: 10, gap: 6 },
+  enrageSection:{ marginBottom: 14, gap: 4 },
+  skillHeader:  { fontSize: 13, fontWeight: "900", color: "#1A1A3E", marginBottom: 4 },
+  skillItem:    { backgroundColor: "#F0F4FF", borderRadius: 10, padding: 8, borderLeftWidth: 3, borderLeftColor: "#7C3AED" },
+  skillItemActive: { borderLeftColor: "#DC2626", backgroundColor: "#FFF0F0" },
+  skillItemHeader: { flexDirection: "row", justifyContent: "space-between", marginBottom: 2 },
+  skillOrder:   { fontSize: 10, fontWeight: "800", color: "#6677AA" },
+  skillNext:    { fontSize: 10, fontWeight: "900", color: "#DC2626" },
+  skillName:    { fontSize: 12, fontWeight: "800", color: "#3344AA", marginBottom: 2 },
+  skillDesc:    { fontSize: 11, color: "#445566", lineHeight: 16 },
+  modalOkBtn:   { backgroundColor: "#6C3AED", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  modalOkTxt:   { color: "#FFFFFF", fontWeight: "900", fontSize: 14, letterSpacing: 0.5 },
 });
