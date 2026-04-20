@@ -187,8 +187,8 @@ function SkillInfoModal({
 
   const handleUse = () => {
     if (allyDef.skillType === "active" && skillReady) {
-      useAllySkill(allyIdx);
       onClose();
+      setTimeout(() => useAllySkill(allyIdx), 80);
     }
   };
 
@@ -283,7 +283,7 @@ const smStyles = StyleSheet.create({
 // ─── Portrait card ────────────────────────────────────────────────────────────
 
 function Portrait({
-  ally, allyDef, hp, isCurrentTurn, isAttacking, skillGauge, allyIdx, turnsLeft,
+  ally, allyDef, hp, isCurrentTurn, isAttacking, skillGauge, allyIdx, turnsLeft, atkBuffActive,
 }: {
   ally:          typeof import("@/context/GameContext").ALLY_DEFS[0] & { hp: number };
   allyDef:       typeof ALLY_DEFS[0];
@@ -293,6 +293,7 @@ function Portrait({
   skillGauge:    number;
   allyIdx:       number;
   turnsLeft:     number;
+  atkBuffActive: boolean;
 }) {
   const maxHp      = allyDef.maxHp;
   const hpPct      = Math.max(0, Math.min(1, hp / maxHp));
@@ -424,22 +425,30 @@ function Portrait({
       </Animated.View>
 
       {/* Vertical skill gauge bar — right of portrait */}
-      {isActive && (
-        <View style={[styles.vGaugeTrack, {
-          borderColor: allyDef.borderColor + "88",
-          height: PORTRAIT_H,
-        }]}>
-          <Animated.View style={[styles.vGaugeFill, {
-            backgroundColor: skillReady ? "#FFD700" : allyDef.borderColor,
-            height: vGaugeAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-          }]} />
-          {skillReady && (
-            <View style={styles.vGaugeReadyDot}>
-              <Text style={{ fontSize: 7, color: "#7C2D12", fontWeight: "900" }}>!</Text>
-            </View>
-          )}
-        </View>
-      )}
+      <View style={{ alignItems: "center", gap: 3 }}>
+        {isActive && (
+          <View style={[styles.vGaugeTrack, {
+            borderColor: allyDef.borderColor + "88",
+            height: PORTRAIT_H,
+          }]}>
+            <Animated.View style={[styles.vGaugeFill, {
+              backgroundColor: skillReady ? "#FFD700" : allyDef.borderColor,
+              height: vGaugeAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+            }]} />
+            {skillReady && (
+              <View style={styles.vGaugeReadyDot}>
+                <Text style={{ fontSize: 7, color: "#7C2D12", fontWeight: "900" }}>!</Text>
+              </View>
+            )}
+          </View>
+        )}
+        {/* ATK buff icon */}
+        {atkBuffActive && (
+          <View style={styles.atkBuffBadge}>
+            <Text style={styles.atkBuffText}>⚡</Text>
+          </View>
+        )}
+      </View>
 
       <SkillInfoModal
         visible={showSkill}
@@ -457,7 +466,7 @@ function Portrait({
 export default function AllyStrip({ attackingElement }: {
   attackingElement?: Element | null;
 }) {
-  const { allies, currentAllyIdx, allyTurnsLeft, combatHits, allySkillGauges } = useGame();
+  const { allies, currentAllyIdx, allyTurnsLeft, combatHits, allySkillGauges, allyAtkBuffActive } = useGame();
   const allyFlashOp  = useRef(new Animated.Value(0)).current;
   const lastHitIdRef = useRef<string | null>(null);
   const animRef      = useRef<Animated.CompositeAnimation | null>(null);
@@ -497,6 +506,7 @@ export default function AllyStrip({ attackingElement }: {
             skillGauge={allySkillGauges[i] ?? 0}
             allyIdx={i}
             turnsLeft={allyTurnsLeft}
+            atkBuffActive={allyAtkBuffActive}
           />
         );
       })}
@@ -621,6 +631,19 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 2, left: 0, right: 0,
     alignItems: "center",
+  },
+  atkBuffBadge: {
+    backgroundColor: "#FF6600",
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#FFCC00",
+  },
+  atkBuffText: {
+    fontSize: 10,
+    fontWeight: "900",
   },
   turnsLeftChip: {
     position: "absolute",

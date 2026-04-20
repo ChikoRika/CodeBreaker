@@ -5,6 +5,7 @@ import {
   Modal,
   PanResponder,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -215,12 +216,12 @@ function PixelTrafficLight({ lightsOn, isEnraged }: { lightsOn: number; isEnrage
 
   const svgContent = (
     <Svg width={W} height={H}>
-      {/* Housing */}
-      <Rect x={1} y={1} width={W-2} height={H-2} rx={4} fill="#111111" />
-      <Rect x={2} y={2} width={W-4} height={H-4} rx={3} fill="#1A1A1A" />
+      {/* Housing — gray tones, rounded */}
+      <Rect x={1} y={1} width={W-2} height={H-2} rx={6} fill="#4A4A4A" />
+      <Rect x={2} y={2} width={W-4} height={H-4} rx={5} fill="#5E5E5E" />
       {/* Pixel-art border highlight */}
-      <Rect x={1} y={1} width={W-2} height={2} fill="#333333" />
-      <Rect x={1} y={1} width={2} height={H-2} fill="#333333" />
+      <Rect x={1} y={1} width={W-2} height={2} fill="#888888" />
+      <Rect x={1} y={1} width={2} height={H-2} fill="#888888" />
       {/* Lights */}
       {LIGHTS.map((light, i) => {
         const lit = lightsOn >= light.threshold;
@@ -505,11 +506,12 @@ function BossInfoModal({ visible, onClose }: { visible: boolean; onClose: () => 
 
 export default function BattleArea() {
   const insets = useSafeAreaInsets();
-  const { boss, bossAnim, score, combatHits } = useGame();
+  const { boss, bossAnim, score, combatHits, battleLog, bossSkillEffect } = useGame();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const [bgSize, setBgSize] = useState({ w: W, h: 220 });
   const [showInfo, setShowInfo] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const [showLog,  setShowLog]  = useState(false);
 
   // Boss hit flash
   const bossFlashOp  = useRef(new Animated.Value(0)).current;
@@ -555,10 +557,9 @@ export default function BattleArea() {
 
       {/* Top bar */}
       <View style={styles.topBar}>
-        <View>
-          <Text style={styles.statLabel}>SCORE</Text>
-          <Text style={styles.statValue}>{score.toLocaleString()}</Text>
-        </View>
+        <TouchableOpacity onPress={() => setShowLog(true)} style={styles.logBtn}>
+          <Text style={styles.logBtnTxt}>전투 로그</Text>
+        </TouchableOpacity>
         <View style={styles.comboCenterWrap} pointerEvents="none">
           <ComboBadge />
         </View>
@@ -628,11 +629,105 @@ export default function BattleArea() {
         }]}
       />
 
+      {/* Rock-fall warning overlay */}
+      {bossSkillEffect === "rock_fall" && <RockFallOverlay />}
+
       <BossInfoModal visible={showInfo} onClose={() => setShowInfo(false)} />
       <BattleMenuModal visible={showMenu} onClose={() => setShowMenu(false)} />
+      <BattleLogModal visible={showLog} onClose={() => setShowLog(false)} log={battleLog ?? []} />
     </View>
   );
 }
+
+// ─── Rock-fall overlay ────────────────────────────────────────────────────────
+
+function RockFallOverlay() {
+  const rocks = useRef(
+    Array.from({ length: 8 }, (_, i) => ({
+      x: new Animated.Value((i * 0.13 + 0.07) * W),
+      y: new Animated.Value(-60),
+      r: 14 + Math.floor(i * 3.1) % 10,
+    }))
+  ).current;
+
+  useEffect(() => {
+    rocks.forEach((rock, i) => {
+      rock.y.setValue(-60);
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(i * 140),
+          Animated.timing(rock.y, {
+            toValue: 500,
+            duration: 900 + i * 80,
+            useNativeDriver: true,
+          }),
+        ])
+      ).start();
+    });
+  }, []);
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {rocks.map((rock, i) => (
+        <Animated.View
+          key={i}
+          style={{
+            position: "absolute",
+            left: rock.x,
+            width: rock.r * 2,
+            height: rock.r * 2,
+            borderRadius: rock.r,
+            backgroundColor: "#7C5E3A",
+            borderWidth: 2,
+            borderColor: "#5A3E1A",
+            transform: [{ translateY: rock.y }],
+            opacity: 0.82,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+// ─── Battle Log Modal ─────────────────────────────────────────────────────────
+
+function BattleLogModal({ visible, onClose, log }: { visible: boolean; onClose: () => void; log: string[] }) {
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={logStyles.overlay}>
+        <View style={logStyles.card}>
+          <View style={logStyles.header}>
+            <Text style={logStyles.title}>전투 로그</Text>
+            <TouchableOpacity onPress={onClose} style={logStyles.closeBtn}>
+              <Text style={logStyles.closeTxt}>✕</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={logStyles.scroll} contentContainerStyle={{ gap: 4 }}>
+            {log.length === 0 ? (
+              <Text style={logStyles.emptyText}>아직 기록이 없습니다.</Text>
+            ) : (
+              [...log].reverse().map((entry, i) => (
+                <Text key={i} style={logStyles.entry}>{entry}</Text>
+              ))
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const logStyles = StyleSheet.create({
+  overlay:  { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
+  card:     { backgroundColor: "#111122", borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, maxHeight: "60%" },
+  header:   { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
+  title:    { fontSize: 15, fontWeight: "900", color: "#CCDDFF", letterSpacing: 1 },
+  closeBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#2A2A4A", alignItems: "center", justifyContent: "center" },
+  closeTxt: { fontSize: 14, color: "#AAAACC", fontWeight: "700" },
+  scroll:   { flex: 1 },
+  emptyText:{ color: "#667799", fontSize: 12, textAlign: "center", marginTop: 20 },
+  entry:    { fontSize: 11, color: "#BBEEFF", lineHeight: 16, paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: "#1A2A44" },
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -649,6 +744,8 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     zIndex: 2,
   },
+  logBtn:       { backgroundColor: "rgba(30,20,80,0.85)", borderRadius: 10, borderWidth: 1, borderColor: "#4455AA", paddingHorizontal: 10, paddingVertical: 6 },
+  logBtnTxt:    { fontSize: 11, color: "#AACCFF", fontWeight: "900", letterSpacing: 0.5 },
   statLabel:    { fontSize: 9, color: "#6688AA", fontWeight: "700", letterSpacing: 1.5 },
   statValue:    { fontSize: 18, color: "#1A2A4A", fontWeight: "800" },
   comboBadge:   { backgroundColor: "#7700FF", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1.5, borderColor: "#CC88FF", marginTop: 2, alignItems: "center" },

@@ -10,19 +10,21 @@ const ALLY_X = [W * 0.17, W * 0.50, W * 0.83];
 const ALLY_Y = H * 0.42;
 
 const EL_COLORS: Record<Element, string> = {
-  fire:  "#FF6622",
-  water: "#00BBFF",
+  fire:  "#FF3300",
+  water: "#3399FF",
   heal:  "#00DD66",
-  light: "#FFD700",
-  wind:  "#CC44FF",
-  dark:  "#7B00FF",
+  light: "#FFEE00",
+  wind:  "#10B981",
+  dark:  "#9933FF",
 };
+const BOSS_HIT_COLOR = "#7B00FF";
 
 type BeamData = {
   key:   string;
   x1: number; y1: number;
   x2: number; y2: number;
   color: string;
+  weak:  boolean;
   glow:  Animated.Value;
   core:  Animated.Value;
   flash: Animated.Value;
@@ -31,7 +33,8 @@ type BeamData = {
 // ─── Single projectile beam ───────────────────────────────────────────────────
 
 function Beam({ b }: { b: BeamData }) {
-  const { x1, y1, x2, y2, color, glow, core, flash } = b;
+  const { x1, y1, x2, y2, color, weak, glow, core, flash } = b;
+  const weakScale = weak ? 0.45 : 1.0;
   const dx  = x2 - x1;
   const dy  = y2 - y1;
   const len = Math.sqrt(dx * dx + dy * dy);
@@ -50,7 +53,7 @@ function Beam({ b }: { b: BeamData }) {
         height:      24,
         borderRadius: 12,
         backgroundColor: color,
-        opacity:     glow,
+        opacity:     Animated.multiply(glow, weakScale),
         transform:   [{ rotate: `${deg}deg` }, { scaleX: core }],
       }} />
 
@@ -170,16 +173,18 @@ export default function AttackProjectileOverlay() {
           x2 = ALLY_X[ai]; y2 = ALLY_Y;
         }
 
-        const color = hit.targetType === "boss"
+        const baseColor = hit.targetType === "boss"
           ? EL_COLORS[hit.element]
-          : "#FF2222";
+          : BOSS_HIT_COLOR;
+        const color = baseColor;
+        const weakOpacity = hit.weak ? 0.45 : 1.0;
 
         const glow  = new Animated.Value(0);
         const core  = new Animated.Value(0);
         const flash = new Animated.Value(0);
         const key   = `${hit.id}_proj_${batchIdx}`;
 
-        setBeams((prev) => [...prev.slice(-6), { key, x1, y1, x2, y2, color, glow, core, flash }]);
+        setBeams((prev) => [...prev.slice(-6), { key, x1, y1, x2, y2, color, weak: hit.weak ?? false, glow, core, flash }]);
 
         Animated.parallel([
           Animated.sequence([

@@ -729,7 +729,9 @@ export default function PuzzleGrid({ onAttack }: {
             />
           ))}
 
-          <LightningLine path={linkPath} color={chainColor} />
+          <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 300 }} pointerEvents="none">
+            <LightningLine path={linkPath} color={chainColor} />
+          </View>
           {breakEffects.map((e) => (
             <BlockBreakEffect key={e.id} row={e.row} col={e.col} color={e.color} />
           ))}
@@ -924,14 +926,16 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: "#E8ECF5",
+    borderTopWidth: 2,
+    borderTopColor: "#FF8800",
+    backgroundColor: "#1A1208",
   },
   gaugeLabel: {
     fontSize: 10,
-    fontWeight: "800",
+    fontWeight: "900",
     letterSpacing: 1.2,
     width: 64,
+    color: "#FFAA44",
   },
   gaugeWrap: {
     flex: 1,
@@ -947,22 +951,22 @@ const styles = StyleSheet.create({
   },
   gaugeBg: {
     flex: 1,
-    height: 10,
-    backgroundColor: "#EEF0F8",
-    borderRadius: 5,
+    height: 14,
+    backgroundColor: "#2A1A00",
+    borderRadius: 7,
     overflow: "hidden",
     position: "relative",
-    borderWidth: 1,
-    borderColor: "#C8D0E8",
+    borderWidth: 1.5,
+    borderColor: "#FF7700",
   },
   gaugeFill: {
     height: "100%",
-    borderRadius: 5,
+    borderRadius: 7,
   },
   gaugeTick: {
     position: "absolute",
     top: 0, bottom: 0, width: 1.5,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "rgba(255,255,255,0.25)",
   },
   feverTag: {
     color: "#FF8800",
@@ -974,10 +978,10 @@ const styles = StyleSheet.create({
   },
   fuseSpark: {
     position: "absolute",
-    top: -3,
-    marginLeft: -6,
-    width: 12, height: 16,
-    borderRadius: 6,
+    top: -4,
+    marginLeft: -7,
+    width: 14, height: 22,
+    borderRadius: 7,
     zIndex: 6,
   },
 });
