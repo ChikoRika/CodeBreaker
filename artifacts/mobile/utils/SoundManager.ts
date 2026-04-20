@@ -171,6 +171,29 @@ export function playDiceRoll() {
   [1, 2, 3, 4].forEach((_, i) => noiseHit(c, t + i * 0.07, 0.05, 0.14, 1500));
 }
 
+export function playGaugeSound() {
+  if (Platform.OS !== "web") { playNativeSFX("gauge_up"); return; }
+  const c = ac(); if (!c) return;
+  const t = c.currentTime;
+  oscNote(c, 1046, "sine", t, 0.07, 0.12, [[0.02, 0.07], [0.09, 0]]);
+}
+
+export function playMatchHit() {
+  if (Platform.OS !== "web") { playNativeSFX("match_hit"); return; }
+  const c = ac(); if (!c) return;
+  const t = c.currentTime;
+  noiseHit(c, t, 0.28, 0.38, 280);
+  oscNote(c, 160, "sawtooth", t, 0.22, 0.32, [[0.04, 0.18], [0.14, 0.09], [0.30, 0]]);
+  oscNote(c, 320, "square", t + 0.06, 0.12, 0.18, [[0.04, 0.10], [0.15, 0]]);
+}
+
+export function playWeakHit() {
+  if (Platform.OS !== "web") { playNativeSFX("weak_hit"); return; }
+  const c = ac(); if (!c) return;
+  const t = c.currentTime;
+  oscNote(c, 520, "triangle", t, 0.05, 0.09, [[0.02, 0.05], [0.07, 0]]);
+}
+
 // ─── BGM — G major, 120 BPM, bright cheerful battle ──────────────────────────
 
 const BEAT = 0.25; // 8th note @ 120 BPM

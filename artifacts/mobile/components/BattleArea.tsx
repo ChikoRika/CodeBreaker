@@ -509,7 +509,7 @@ function BossInfoModal({ visible, onClose }: { visible: boolean; onClose: () => 
 
 export default function BattleArea() {
   const insets = useSafeAreaInsets();
-  const { boss, bossAnim, score, combatHits, battleLog, bossSkillEffect } = useGame();
+  const { boss, bossAnim, score, combatHits, attackEvents, battleLog, bossSkillEffect } = useGame();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const [bgSize, setBgSize] = useState({ w: W, h: 220 });
   const [showInfo, setShowInfo] = useState(false);
@@ -544,6 +544,33 @@ export default function BattleArea() {
       enrageOp.setValue(0);
     }
   }, [boss.isEnraged]);
+
+  // ElementMatchBanner — shows BOOST! or WEAK! on elemental match/mismatch
+  const bannerOp     = useRef(new Animated.Value(0)).current;
+  const bannerScale  = useRef(new Animated.Value(0.7)).current;
+  const [bannerInfo, setBannerInfo] = useState<{ label: string; color: string } | null>(null);
+  const lastBannerIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!attackEvents.length) return;
+    const latest = attackEvents[attackEvents.length - 1];
+    if (latest.id === lastBannerIdRef.current || latest.isMatched === undefined) return;
+    lastBannerIdRef.current = latest.id;
+    const isM = latest.isMatched;
+    setBannerInfo(
+      isM
+        ? { label: "⚡ ELEMENTAL BOOST!", color: "#FFDD00" }
+        : { label: "▽ WEAK",              color: "#AAAACC" }
+    );
+    Animated.sequence([
+      Animated.parallel([
+        Animated.timing(bannerOp,    { toValue: 1,   duration: 100, useNativeDriver: true }),
+        Animated.timing(bannerScale, { toValue: isM ? 1.1 : 0.9, duration: 120, useNativeDriver: true }),
+      ]),
+      Animated.delay(650),
+      Animated.timing(bannerOp, { toValue: 0, duration: 350, useNativeDriver: true }),
+    ]).start(() => setBannerInfo(null));
+  }, [attackEvents]);
 
   // BossType is always Grak (fixed boss)
   const bossType = 0;
@@ -597,6 +624,17 @@ export default function BattleArea() {
         {/* Boss sprite */}
         <View style={styles.bossCanvas}>
           <PixelBoss bossAnim={bossAnim} bossType={bossType} />
+          {/* ElementMatchBanner — elemental match/mismatch indicator */}
+          {bannerInfo && (
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.matchBanner, { opacity: bannerOp, transform: [{ scale: bannerScale }] }]}
+            >
+              <Text style={[styles.matchBannerText, { color: bannerInfo.color }]}>
+                {bannerInfo.label}
+              </Text>
+            </Animated.View>
+          )}
           {/* Enrage red tint overlay on boss sprite */}
           {boss.isEnraged && (
             <Animated.View
@@ -792,6 +830,8 @@ const styles = StyleSheet.create({
     textShadowRadius: 8,
   },
   deadOverlay:  { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(255,255,255,0.65)", alignItems: "center", justifyContent: "center" },
+  matchBanner:  { position: "absolute", top: "30%", alignSelf: "center", zIndex: 99, alignItems: "center", paddingHorizontal: 14, paddingVertical: 5, backgroundColor: "rgba(0,0,0,0.55)", borderRadius: 8 },
+  matchBannerText: { fontSize: 17, fontWeight: "800", textShadowColor: "#000", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   deadText:     { color: "#DC2626", fontWeight: "900", fontSize: 14, letterSpacing: 3 },
 
   // Boss count display

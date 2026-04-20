@@ -72,9 +72,10 @@ export type BossSkill = {
 };
 
 export type AttackEvent = {
-  id:      string;
-  element: Element;
-  damage:  number;
+  id:        string;
+  element:   Element;
+  damage:    number;
+  isMatched?: boolean;  // true = elemental match, false = mismatch, undefined = special/fever
 };
 
 export type DamageFloat = {
@@ -672,10 +673,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setDamageFloats((p) => p.filter((x) => x.id !== id)), 1400);
   }, []);
 
-  const addAttackEvent = useCallback((element: Element, damage: number) => {
+  const addAttackEvent = useCallback((element: Element, damage: number, isMatched?: boolean) => {
     const id = `atk${eventCounter.current++}`;
-    setAttackEvents((p) => [...p, { id, element, damage }]);
-    setTimeout(() => setAttackEvents((p) => p.filter((x) => x.id !== id)), 1500);
+    setAttackEvents((p) => [...p, { id, element, damage, isMatched }]);
+    setTimeout(() => setAttackEvents((p) => p.filter((x) => x.id !== id)), 1800);
   }, []);
 
   const addCombatHit = useCallback((
@@ -764,11 +765,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   // ─── Boss HP damage + enrage check ────────────────────────────────────────
 
-  const damageBoss = useCallback((dmg: number, element: Element, srcAllyIdx?: number) => {
+  const damageBoss = useCallback((dmg: number, element: Element, srcAllyIdx?: number, isMatched?: boolean) => {
     if (dmg <= 0) return;
     const b = bossRef.current;
-    addAttackEvent(element, dmg);
-    addCombatHit(element, dmg, "boss", srcAllyIdx, dmg > 15000);
+    addAttackEvent(element, dmg, isMatched);
+    addCombatHit(element, dmg, "boss", srcAllyIdx, isMatched ?? dmg > 15000);
     setBossAnim("hit");
     setTimeout(() => setBossAnim("idle"), 450);
     const newHp = Math.max(0, b.hp - dmg);
@@ -1258,120 +1259,136 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       healAllAllies(pinkCount * 350);
     }
 
-    // Element attack (from normal/obstacle1 blocks OR giant explosion in chain)
-    if (colorEl && colorEl !== "heal") {
-      const element = colorEl as Element;
-      const attackerIdx = alliesRef.current.findIndex((al) => al.element === element && al.hp > 0);
-      if (attackerIdx >= 0) {
-        const attacker  = alliesRef.current[attackerIdx];
-        const b         = bossRef.current;
-        const attackingBlocks = allNormalRemoved.filter((bl) => bl.color === color);
+    // ─── Support & Main Dealer System ────────────────────────────────────────
+    // currentAlly is ALWAYS the attacker, regardless of block color.
+    //   Match   : block color == currentAlly element → 100% damage, full gauge
+    //   Mismatch: block color != currentAlly element → 50% damage, support ally +50% gauge
+    //   Yellow (빛) blocks: always mismatch (no light ally) but give 2× fever gauge as bonus.
+    const curAllyIdx      = currentAllyIdxRef.current;
+    const curAlly         = alliesRef.current[curAllyIdx];
+    const attackingBlocks = allNormalRemoved.filter((bl) => bl.color === color);
+    const isMatched       = !!(curAlly && colorEl && colorEl !== "heal" && colorEl === curAlly.element);
+    const dmgMult         = isMatched ? 1.0 : 0.5;
 
-        // Fire normal attack from cleared blocks (skip during fever — accumulated instead)
-        if (attackingBlocks.length > 0 && !isFeverRef.current) {
-          const dmg = Math.floor(calcAllyDamage(attackingBlocks, path.length, element, b.element, b.def, giantExplodeBonus) * allyAtkBuffRef.current);
-          if (dmg > 0) {
-            setTimeout(() => {
-              damageBoss(dmg, element, attackerIdx);
-            }, 300);
-          }
+    if (curAlly && curAlly.hp > 0 && colorEl && colorEl !== "heal") {
+      const dominantEl = colorEl as Element;
+      const b          = bossRef.current;
+
+      // Normal attack from cleared blocks (skip during fever — accumulated instead)
+      if (attackingBlocks.length > 0 && !isFeverRef.current) {
+        const rawDmg   = calcAllyDamage(attackingBlocks, path.length, curAlly.element, b.element, b.def, giantExplodeBonus);
+        const finalDmg = Math.max(1, Math.floor(rawDmg * dmgMult * allyAtkBuffRef.current));
+        setTimeout(() => {
+          damageBoss(finalDmg, curAlly.element, curAllyIdx, isMatched);
+          if (isMatched) playMatchHit(); else playWeakHit();
+        }, 300);
+        addBattleLog(
+          isMatched
+            ? `[BOOST] ${curAlly.name} 속성 일치! ${finalDmg.toLocaleString()} 데미지`
+            : `[WEAK] ${curAlly.name} 속성 불일치 (-50%) ${finalDmg.toLocaleString()} 데미지`
+        );
+      }
+
+      // Skill gauge: currentAlly gets full if match, half if mismatch
+      if (attackingBlocks.length > 0) {
+        const newGauges = [...allySkillGaugesRef.current];
+        const gaugeGain = Math.max(1, Math.floor(attackingBlocks.length * 5 * dmgMult));
+        if (curAlly.skillType === "active") {
+          const prev = newGauges[curAllyIdx];
+          newGauges[curAllyIdx] = Math.min(100, prev + gaugeGain);
+          if (newGauges[curAllyIdx] > prev) playGaugeSound();
         }
-
-        // Giant explosion effects — based on EACH GIANT'S owner ally
-        if (allExplodedGiantIds.size > 0) {
-          const b2 = bossRef.current;
-          let windDelay = 400;
-          for (const gid of allExplodedGiantIds) {
-            const explGiant = gs.find((gg) => gg.id === gid);
-            if (!explGiant) continue;
-            const ownerIdx = alliesRef.current.findIndex((al) => al.id === explGiant.allyId);
-            const owner    = ownerIdx >= 0 ? alliesRef.current[ownerIdx] : null;
-            if (!owner || owner.hp <= 0) continue;
-
-            if (owner.element === "fire") {
-              // 불꽃 보충: exactly 3 red blocks
-              setTimeout(() => {
-                const curGrid2 = gridRef.current;
-                const nonRed: [number,number][] = [];
-                for (let r2 = 0; r2 < GRID_ROWS; r2++)
-                  for (let c2 = 0; c2 < GRID_COLS; c2++) {
-                    const cell2 = curGrid2[r2][c2];
-                    if (cell2?.kind === "normal" && (cell2 as NormalBlock).color !== "red")
-                      nonRed.push([r2, c2]);
-                  }
-                for (let i = nonRed.length - 1; i > 0; i--) {
-                  const j = Math.floor(Math.random() * (i + 1));
-                  [nonRed[i], nonRed[j]] = [nonRed[j], nonRed[i]];
-                }
-                const toConv = nonRed.slice(0, 3);
-                if (toConv.length > 0) {
-                  const ng2 = gridRef.current.map(row => [...row]);
-                  for (const [r2, c2] of toConv) ng2[r2][c2] = { kind: "normal", color: "red", level: 1 };
-                  syncGrid(ng2);
-                }
-              }, 500);
-            } else if (owner.element === "water") {
-              // 파도 공세: 1턴 ATK 버프 1.5배 + 크기별 치유
-              setTimeout(() => {
-                allyAtkBuffRef.current = 1.5;
-                allyAtkBuffTurnsRef.current = 1;
-                setAllyAtkBuffActive(true);
-                addBattleLog("미유 파도 공세: 아군 전체 공격력 1턴간 1.5배!");
-                const healPerCell = explGiant.size === 2 ? 1000 : 3000;
-                healAllAllies(explGiant.size * explGiant.size * healPerCell);
-              }, 400);
-            } else if (owner.element === "wind") {
-              // 폭풍 강타: size-based damage (skip during fever)
-              if (!isFeverRef.current) {
-                const size2 = explGiant.size;
-                const multiplier = size2 === 2 ? 8 : 20;
-                const d = windDelay;
-                const ownerRef = owner;
-                const ownerIdxRef = ownerIdx;
-                setTimeout(() => {
-                  const dmg2 = Math.max(1, Math.floor(ownerRef.atk * multiplier * elementMult("wind", b2.element) * allyAtkBuffRef.current) - b2.def);
-                  damageBoss(dmg2, "wind", ownerIdxRef);
-                  addFloat(dmg2, "blast");
-                }, d);
-                windDelay += 250;
-              }
-            }
-          }
-        }
-
-        // Fill skill gauge for active-skill ally (5 per block → 20 blocks = 100%)
-        if (attacker.skillType === "active") {
-          const gaugeGain = attackingBlocks.length * 5;
-          const newGauges = allySkillGaugesRef.current.map((g2, i) =>
-            i === attackerIdx ? Math.min(100, g2 + gaugeGain) : g2
+        // Support ally: if mismatch and a matching alive ally exists, they get 50% gauge
+        if (!isMatched) {
+          const supportIdx = alliesRef.current.findIndex(
+            (al, i) => i !== curAllyIdx && al.element === dominantEl && al.hp > 0
           );
-          allySkillGaugesRef.current = newGauges;
-          setAllySkillGauges([...newGauges]);
+          if (supportIdx >= 0 && alliesRef.current[supportIdx].skillType === "active") {
+            const supportGain = Math.max(1, Math.floor(attackingBlocks.length * 5 * 0.5));
+            const prev2 = newGauges[supportIdx];
+            newGauges[supportIdx] = Math.min(100, prev2 + supportGain);
+            if (newGauges[supportIdx] > prev2) playGaugeSound();
+          }
         }
-      } else {
-        // No ally matching this color: current active ally fires at 50% damage (skip during fever)
-        if (!isFeverRef.current) {
-          const curIdx  = currentAllyIdxRef.current;
-          const curAlly = alliesRef.current[curIdx];
-          if (curAlly && curAlly.hp > 0 && normalPathCount < 5) {
-            const b2 = bossRef.current;
-            const halfBlocks = allNormalRemoved.filter((bl) => bl.color === color);
-            if (halfBlocks.length > 0) {
-              const fullDmg = calcAllyDamage(halfBlocks, path.length, curAlly.element, b2.element, b2.def, 1.0);
-              const halfDmg = Math.max(1, Math.floor(fullDmg * 0.5));
-              setTimeout(() => {
-                damageBoss(halfDmg, curAlly.element, curIdx);
-              }, 450);
+        allySkillGaugesRef.current = newGauges;
+        setAllySkillGauges([...newGauges]);
+      }
+    }
+
+    // Giant explosion effects — always based on EACH GIANT'S owner ally (independent of color match)
+    if (allExplodedGiantIds.size > 0) {
+      const b2 = bossRef.current;
+      let windDelay = 400;
+      for (const gid of allExplodedGiantIds) {
+        const explGiant = gs.find((gg) => gg.id === gid);
+        if (!explGiant) continue;
+        const ownerIdx = alliesRef.current.findIndex((al) => al.id === explGiant.allyId);
+        const owner    = ownerIdx >= 0 ? alliesRef.current[ownerIdx] : null;
+        if (!owner || owner.hp <= 0) continue;
+
+        if (owner.element === "fire") {
+          // 불꽃 보충: exactly 3 red blocks
+          setTimeout(() => {
+            const curGrid2 = gridRef.current;
+            const nonRed: [number,number][] = [];
+            for (let r2 = 0; r2 < GRID_ROWS; r2++)
+              for (let c2 = 0; c2 < GRID_COLS; c2++) {
+                const cell2 = curGrid2[r2][c2];
+                if (cell2?.kind === "normal" && (cell2 as NormalBlock).color !== "red")
+                  nonRed.push([r2, c2]);
+              }
+            for (let i = nonRed.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [nonRed[i], nonRed[j]] = [nonRed[j], nonRed[i]];
             }
+            const toConv = nonRed.slice(0, 3);
+            if (toConv.length > 0) {
+              const ng2 = gridRef.current.map(row => [...row]);
+              for (const [r2, c2] of toConv) ng2[r2][c2] = { kind: "normal", color: "red", level: 1 };
+              syncGrid(ng2);
+            }
+          }, 500);
+        } else if (owner.element === "water") {
+          // 파도 공세: 1턴 ATK 버프 1.5배 + 크기별 치유
+          setTimeout(() => {
+            allyAtkBuffRef.current = 1.5;
+            allyAtkBuffTurnsRef.current = 1;
+            setAllyAtkBuffActive(true);
+            addBattleLog("미유 파도 공세: 아군 전체 공격력 1턴간 1.5배!");
+            const healPerCell = explGiant.size === 2 ? 1000 : 3000;
+            healAllAllies(explGiant.size * explGiant.size * healPerCell);
+          }, 400);
+        } else if (owner.element === "wind") {
+          // 폭풍 강타: size-based damage (skip during fever)
+          if (!isFeverRef.current) {
+            const size2      = explGiant.size;
+            const multiplier = size2 === 2 ? 8 : 20;
+            const d          = windDelay;
+            const ownerRef   = owner;
+            const ownerIdxRef = ownerIdx;
+            setTimeout(() => {
+              const dmg2 = Math.max(1, Math.floor(ownerRef.atk * multiplier * elementMult("wind", b2.element) * allyAtkBuffRef.current) - b2.def);
+              damageBoss(dmg2, "wind", ownerIdxRef);
+              addFloat(dmg2, "blast");
+            }, d);
+            windDelay += 250;
           }
         }
       }
     }
 
     // Fever gauge / fever block accumulation
+    // Yellow (빛) blocks give 2× fever gauge as a bonus (no light ally exists)
     if (!isFeverRef.current) {
-      const feverGain = clearedPositions.length;
-      const newFever  = Math.min(FEVER_MAX, feverGaugeRef.current + feverGain);
+      let feverGain = 0;
+      for (const [r, c] of clearedPositions) {
+        const cell    = g[r]?.[c];
+        const cellCol = cell?.kind === "normal"    ? (cell as NormalBlock).color
+                      : cell?.kind === "obstacle1" ? (cell as Obstacle1Block).color
+                      : "red";
+        feverGain += cellCol === "yellow" ? 2 : 1;
+      }
+      const newFever = Math.min(FEVER_MAX, feverGaugeRef.current + feverGain);
       feverGaugeRef.current = newFever;
       setFeverGauge(newFever);
       if (newFever >= FEVER_MAX && !pendingFeverRef.current) {
@@ -1744,5 +1761,16 @@ export function useGame() {
   return ctx;
 }
 
-// No-op for link sound (avoids import issues)
-function playLinkSound() {}
+// Sound stubs — delegate to SoundManager on web; no-op on native (placeholder)
+function playLinkSound() {
+  try { require("@/utils/SoundManager").playLinkSound?.(); } catch {}
+}
+function playGaugeSound() {
+  try { require("@/utils/SoundManager").playGaugeSound?.(); } catch {}
+}
+function playMatchHit() {
+  try { require("@/utils/SoundManager").playMatchHit?.(); } catch {}
+}
+function playWeakHit() {
+  try { require("@/utils/SoundManager").playWeakHit?.(); } catch {}
+}
