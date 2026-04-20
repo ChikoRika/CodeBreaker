@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
+  Dimensions,
   Easing,
   Image,
   Modal,
@@ -9,7 +10,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import Svg, { Circle, Rect } from "react-native-svg";
 import { useGame, Element, ALLY_DEFS } from "@/context/GameContext";
+
+const { width: SW } = Dimensions.get("window"); // used as initial strip width estimate
 
 const CHAR_IMAGES = [
   require("../assets/images/akane.jpg"),
@@ -17,9 +21,51 @@ const CHAR_IMAGES = [
   require("../assets/images/shizuka.jpg"),
 ] as const;
 
-const PORTRAIT_W  = 76;
-const PORTRAIT_H  = 84;
-const CORNER_SIZE = 9;
+const PORTRAIT_W  = 64;
+const PORTRAIT_H  = 68;
+const CORNER_SIZE = 8;
+
+// ─── Pixel-art bright background for ally strip ───────────────────────────────
+
+function PixelArtBg({ w, h }: { w: number; h: number }) {
+  if (w <= 0 || h <= 0) return null;
+  const TILE = 12;
+  const COLORS = ["#FFD6E7", "#D6EEFF", "#D6FFE4", "#FFF3D6", "#E8D6FF", "#D6FFF3", "#FFE8D6", "#F0D6FF"];
+  const cols = Math.ceil(w / TILE) + 1;
+  const rows = Math.ceil(h / TILE) + 1;
+  return (
+    <Svg style={StyleSheet.absoluteFill as any} width={w} height={h}>
+      {/* Light base squares */}
+      {Array.from({ length: rows }, (_, ri) =>
+        Array.from({ length: cols }, (_, ci) => {
+          const colorIdx = (ri * 3 + ci * 2) % COLORS.length;
+          return (
+            <Rect
+              key={`${ri}_${ci}`}
+              x={ci * TILE} y={ri * TILE}
+              width={TILE - 1} height={TILE - 1}
+              fill={COLORS[colorIdx]}
+              opacity={0.55}
+              rx={2}
+            />
+          );
+        })
+      )}
+      {/* Accent dots at grid intersections */}
+      {Array.from({ length: rows }, (_, ri) =>
+        Array.from({ length: cols }, (_, ci) => (
+          <Circle
+            key={`d_${ri}_${ci}`}
+            cx={ci * TILE} cy={ri * TILE}
+            r={1.5}
+            fill="#FFFFFF"
+            opacity={0.6}
+          />
+        ))
+      )}
+    </Svg>
+  );
+}
 
 // ─── Water-fill skill gauge overlay (active skills only) ──────────────────────
 
@@ -283,14 +329,6 @@ function Portrait({
   return (
     <View style={styles.portraitGroup}>
       <Animated.View style={[styles.portraitWrap, { transform: [{ scale: scaleAnim }] }]}>
-        {/* "남은 턴 N" label above current-turn portrait */}
-        {isCurrentTurn && (
-          <View style={styles.turnsLeftBadge}>
-            <Text style={[styles.turnsLeftText, { color: allyDef.borderColor }]}>
-              남은 턴 {turnsLeft}
-            </Text>
-          </View>
-        )}
         <TouchableOpacity activeOpacity={0.85} onPress={() => setShowSkill(true)}>
           <Animated.View style={[
             styles.portraitFrame,
@@ -340,6 +378,15 @@ function Portrait({
             <View style={styles.giantBadge}>
               <Text style={styles.giantBadgeText}>⭐</Text>
             </View>
+
+            {/* 남은 턴 overlay on portrait */}
+            {isCurrentTurn && (
+              <View style={styles.turnsLeftChip} pointerEvents="none">
+                <Text style={[styles.turnsLeftChipText, { color: allyDef.borderColor }]}>
+                  남은 턴 {turnsLeft}
+                </Text>
+              </View>
+            )}
 
             {/* Attack flash */}
             <Animated.View
@@ -404,8 +451,14 @@ export default function AllyStrip({ attackingElement }: {
     animRef.current.start();
   }, [combatHits]);
 
+  const [stripSize, setStripSize] = useState({ w: SW, h: 120 });
+
   return (
-    <View style={styles.strip}>
+    <View
+      style={styles.strip}
+      onLayout={(e) => setStripSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
+    >
+      <PixelArtBg w={stripSize.w} h={stripSize.h} />
       {ALLY_DEFS.map((def, i) => {
         const allyState = allies[i];
         return (
@@ -437,13 +490,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-around",
     alignItems: "flex-end",
-    paddingTop: 18,
-    paddingBottom: 2,
+    paddingTop: 6,
+    paddingBottom: 4,
     paddingHorizontal: 6,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#F0F6FF",
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "#C8D8F0",
+    overflow: "hidden",
+    position: "relative",
   },
   portraitGroup: {
     flexDirection: "row",
@@ -511,17 +566,20 @@ const styles = StyleSheet.create({
     fontSize: 7, fontWeight: "900", color: "#FFFFFF", zIndex: 1, letterSpacing: 0.3,
     textShadowColor: "rgba(0,0,0,0.5)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2,
   },
-  turnsLeftBadge: {
-    alignSelf: "center",
-    marginBottom: 2,
-    backgroundColor: "rgba(255,255,255,0.9)",
-    borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
+  turnsLeftChip: {
+    position: "absolute",
+    bottom: 4,
+    left: 0, right: 0,
+    alignItems: "center",
+    zIndex: 20,
   },
-  turnsLeftText: {
-    fontSize: 9, fontWeight: "900", letterSpacing: 0.3,
+  turnsLeftChipText: {
+    fontSize: 8, fontWeight: "900", letterSpacing: 0.4,
+    backgroundColor: "rgba(255,255,255,0.92)",
+    paddingHorizontal: 6, paddingVertical: 2,
+    borderRadius: 6,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(0,0,0,0.1)",
   },
 });

@@ -121,6 +121,43 @@ function AnimatedHpBar({
   );
 }
 
+// ─── Boss Skill Chip (appears above boss sprite when skill fires) ─────────────
+
+function BossSkillChip() {
+  const { bossSkillEffect } = useGame();
+  const opAnim    = useRef(new Animated.Value(0)).current;
+  const scaleAnim = useRef(new Animated.Value(0.6)).current;
+  const [label, setLabel]   = useState("");
+  const prevEffect = useRef("none");
+
+  useEffect(() => {
+    if (bossSkillEffect !== "none" && bossSkillEffect !== prevEffect.current) {
+      prevEffect.current = bossSkillEffect;
+      const skill = GRAK_SKILLS.find((sk) => sk.animHint === bossSkillEffect);
+      if (skill) setLabel(`⚡ ${skill.name}`);
+      scaleAnim.setValue(0.6);
+      Animated.parallel([
+        Animated.spring(scaleAnim, { toValue: 1, speed: 30, bounciness: 12, useNativeDriver: true }),
+        Animated.timing(opAnim,    { toValue: 1, duration: 180, useNativeDriver: true }),
+      ]).start();
+    } else if (bossSkillEffect === "none" && prevEffect.current !== "none") {
+      prevEffect.current = "none";
+      Animated.timing(opAnim, { toValue: 0, duration: 400, useNativeDriver: true }).start();
+    }
+  }, [bossSkillEffect]);
+
+  if (!label) return null;
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.skillChip, { opacity: opAnim, transform: [{ scale: scaleAnim }] }]}
+    >
+      <Text style={styles.skillChipText}>{label}</Text>
+    </Animated.View>
+  );
+}
+
 // ─── Boss Count Display (replaces Rage bar) ───────────────────────────────────
 
 function BossCountDisplay() {
@@ -491,6 +528,7 @@ export default function BattleArea() {
 
         {/* Boss sprite */}
         <View style={styles.bossCanvas}>
+          <BossSkillChip />
           <PixelBoss bossAnim={bossAnim} bossType={bossType} />
           {/* Enrage red tint overlay on boss sprite */}
           {boss.isEnraged && (
@@ -561,7 +599,16 @@ const styles = StyleSheet.create({
   hpBarWrap:    { flex: 1, overflow: "hidden", position: "relative", justifyContent: "center" },
   hpBarFill:    { position: "absolute", left: 0, top: 0, bottom: 0 },
   hpBarText:    { position: "absolute", right: 6, fontSize: 8, color: "#555577", fontWeight: "700" },
-  bossCanvas:   { alignItems: "center", justifyContent: "center", position: "relative" },
+  bossCanvas:   { alignItems: "center", justifyContent: "center", position: "relative", width: "100%" },
+  skillChip:    { position: "absolute", top: -4, left: 0, right: 0, alignItems: "center", zIndex: 30 },
+  skillChipText: {
+    fontSize: 11, fontWeight: "900", color: "#7C3AED",
+    backgroundColor: "rgba(240,230,255,0.96)",
+    paddingHorizontal: 14, paddingVertical: 4,
+    borderRadius: 14, borderWidth: 1.5, borderColor: "#C084FC",
+    letterSpacing: 0.5,
+    textShadowColor: "rgba(124,58,237,0.3)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3,
+  },
   deadOverlay:  { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(255,255,255,0.65)", alignItems: "center", justifyContent: "center" },
   deadText:     { color: "#DC2626", fontWeight: "900", fontSize: 14, letterSpacing: 3 },
 

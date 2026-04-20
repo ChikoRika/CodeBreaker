@@ -226,7 +226,8 @@ function GiantBlockOverlay({ giant, onTap }: { giant: GiantBlock; onTap: () => v
         width: sizeW,
         height: sizeW,
         transform: [{ scale: scaleAnim }],
-        zIndex: 20,
+        zIndex: 200,
+        elevation: 20,
       }}
     >
       <TouchableOpacity onPress={onTap} activeOpacity={0.8} style={{ flex: 1 }}>

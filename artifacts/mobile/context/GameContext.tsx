@@ -672,6 +672,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         syncGrid(newGrid);
         setBossSkillEffect("none");
         setBossAnim("idle");
+        // Advance skill index after animation completes
+        syncBoss({ ...bossRef.current, count: bossRef.current.maxCount, skillIndex: 1 });
       }, 1200);
 
     } else if (idx === 1) {
@@ -696,6 +698,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         setFeverGauge(newFeverGauge);
         setBossSkillEffect("none");
         setBossAnim("idle");
+        // Advance skill index after animation completes
+        syncBoss({ ...bossRef.current, count: bossRef.current.maxCount, skillIndex: 2 });
       }, 1000);
 
     } else if (idx === 2) {
@@ -732,18 +736,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               });
               setBossSkillEffect("none");
               setBossAnim("idle");
+              // Advance skill index after animation completes
+              syncBoss({ ...bossRef.current, count: bossRef.current.maxCount, skillIndex: 0 });
             }, 700);
           }, 700);
         }, 600);
       }, 500);
     }
-
-    // Advance skill index (0→1→2→0)
-    syncBoss({
-      ...b,
-      count:      b.maxCount, // reset count
-      skillIndex: (idx + 1) % 3,
-    });
   }, [addCombatHit]);
 
   // Normal boss attack (fires at count hits, between skill uses)
@@ -967,8 +966,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         const b         = bossRef.current;
         const attackingBlocks = allNormalRemoved.filter((bl) => bl.color === color);
 
-        // Fire normal attack if chain had normal blocks (not forming a NEW giant this turn)
-        if (attackingBlocks.length > 0 && normalPathCount < 5) {
+        // Fire normal attack from cleared blocks (including when giant forms)
+        if (attackingBlocks.length > 0) {
           const dmg = calcAllyDamage(attackingBlocks, path.length, element, b.element, b.def, giantExplodeBonus);
           if (dmg > 0) {
             setTimeout(() => {
@@ -1014,6 +1013,21 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           );
           allySkillGaugesRef.current = newGauges;
           setAllySkillGauges([...newGauges]);
+        }
+      } else {
+        // No ally matching this color: current active ally fires at 50% damage (subdued)
+        const curIdx  = currentAllyIdxRef.current;
+        const curAlly = alliesRef.current[curIdx];
+        if (curAlly && curAlly.hp > 0 && normalPathCount < 5) {
+          const b2 = bossRef.current;
+          const halfBlocks = allNormalRemoved.filter((bl) => bl.color === color);
+          if (halfBlocks.length > 0) {
+            const fullDmg = calcAllyDamage(halfBlocks, path.length, curAlly.element, b2.element, b2.def, 1.0);
+            const halfDmg = Math.max(1, Math.floor(fullDmg * 0.5));
+            setTimeout(() => {
+              damageBoss(halfDmg, curAlly.element, curIdx);
+            }, 450);
+          }
         }
       }
     }
@@ -1094,6 +1108,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     // Check locked
     if (lockedColorsRef.current.includes(cellColor)) return;
+
+    // If the last cell in the chain is giant_part, any color is allowed (exit giant freely)
+    const lastPathCell = gridRef.current[last[0]]?.[last[1]];
+    if (lastPathCell?.kind === "giant_part") {
+      const newPath: [number, number][] = [...cur, [row, col]];
+      linkPathRef.current = newPath;
+      setLinkPath(newPath);
+      playLinkSound();
+      return;
+    }
 
     // Same color rule (fever = free connect, giant_part already handled above)
     if (!isFeverRef.current) {
