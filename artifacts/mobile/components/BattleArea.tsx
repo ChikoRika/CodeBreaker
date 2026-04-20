@@ -14,95 +14,128 @@ import {
 import { getMasterVolume, setMasterVolume } from "@/utils/SoundManager";
 import { setBGMVolume } from "@/utils/AudioManager";
 import { useLocalSearchParams } from "expo-router";
+import Svg, { Circle, G, Line, Polygon, Rect } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PixelBoss from "@/components/PixelBoss";
 import { useGame } from "@/context/GameContext";
 
 const { width: W } = Dimensions.get("window");
 
-// ─── Pokemon-style green battle background ────────────────────────────────────
+// ─── Bright neon geometric background ────────────────────────────────────────
 
-function PokeBackground({ w, h }: { w: number; h: number }) {
+function NeonGeoBg({ w, h }: { w: number; h: number }) {
+  if (w <= 0 || h <= 0) return null;
+  const STEP = Math.round(w / 7);
+  const cols = Math.ceil(w / STEP) + 1;
+  const rows = Math.ceil(h / STEP) + 1;
+
+  const gridV = Array.from({ length: cols }, (_, i) => (
+    <Line key={`v${i}`} x1={i * STEP} y1={0} x2={i * STEP} y2={h}
+      stroke="#CCE8FF" strokeWidth={0.8} />
+  ));
+  const gridH = Array.from({ length: rows }, (_, i) => (
+    <Line key={`h${i}`} x1={0} y1={i * STEP} x2={w} y2={i * STEP}
+      stroke="#CCE8FF" strokeWidth={0.8} />
+  ));
+
+  const accents = [
+    { x1: 0,    y1: h * 0.12, x2: w * 0.68, y2: 0,    color: "#00CCFF", op: 0.55, sw: 2.0 },
+    { x1: w,    y1: h * 0.30, x2: w * 0.08, y2: h,    color: "#FF44CC", op: 0.50, sw: 2.0 },
+    { x1: w*0.3,y1: 0,        x2: w,        y2: h*0.6, color: "#00CCFF", op: 0.28, sw: 1.0 },
+    { x1: 0,    y1: h * 0.72, x2: w * 0.85, y2: h,    color: "#FF44CC", op: 0.28, sw: 1.0 },
+    { x1: w*0.5,y1: 0,        x2: 0,        y2: h*0.5, color: "#7700FF", op: 0.22, sw: 0.8 },
+  ];
+
+  const dots: JSX.Element[] = [];
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c <= cols; c++) {
+      const cx = c * STEP, cy = r * STEP;
+      const neon = (r + c) % 3 === 0;
+      const bright = (r + c) % 6 === 0;
+      dots.push(
+        <Circle key={`d${r}_${c}`} cx={cx} cy={cy} r={neon ? 3.5 : 1.5}
+          fill={bright ? "#FF44CC" : neon ? "#00CCFF" : "#AACCFF"} opacity={neon ? 0.75 : 0.35} />,
+      );
+      if (bright) {
+        dots.push(<Circle key={`g${r}_${c}`} cx={cx} cy={cy} r={10}
+          fill="#FF44CC" opacity={0.12} />);
+      } else if (neon) {
+        dots.push(<Circle key={`gn${r}_${c}`} cx={cx} cy={cy} r={7}
+          fill="#00CCFF" opacity={0.10} />);
+      }
+    }
+  }
+
+  const hexCenters = [
+    { cx: w * 0.14, cy: h * 0.40, r: 24, color: "#00CCFF" },
+    { cx: w * 0.82, cy: h * 0.18, r: 18, color: "#FF44CC" },
+    { cx: w * 0.60, cy: h * 0.78, r: 30, color: "#7700FF" },
+    { cx: w * 0.88, cy: h * 0.65, r: 13, color: "#00CCFF" },
+    { cx: w * 0.25, cy: h * 0.15, r: 16, color: "#FF44CC" },
+  ];
+  const hexagons = hexCenters.map(({ cx, cy, r, color }, i) => {
+    const pts = Array.from({ length: 6 }, (_, k) => {
+      const a = (Math.PI / 3) * k - Math.PI / 6;
+      return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
+    }).join(" ");
+    return (
+      <Polygon key={`hex${i}`} points={pts}
+        fill="none" stroke={color} strokeWidth={1.4} opacity={0.5} />
+    );
+  });
+
   return (
-    <View style={[StyleSheet.absoluteFill, { backgroundColor: "#78C850", overflow: "hidden" }]}>
-      {/* Sky strip at top */}
-      <View style={{ position: "absolute", top: 0, left: 0, right: 0, height: h * 0.52, backgroundColor: "#90D8F0" }} />
+    <Svg style={StyleSheet.absoluteFill} width={w} height={h}>
+      <Rect x={0} y={0} width={w} height={h} fill="#F0F8FF" />
+      <G>
+        {gridV}{gridH}
+        {accents.map((a, i) => (
+          <Line key={`a${i}`} x1={a.x1} y1={a.y1} x2={a.x2} y2={a.y2}
+            stroke={a.color} strokeWidth={a.sw} opacity={a.op} />
+        ))}
+        {dots}
+        {hexagons}
+      </G>
+    </Svg>
+  );
+}
 
-      {/* Enemy platform (upper-right arc) */}
-      <View style={{
-        position: "absolute",
-        right: -20, top: h * 0.08,
-        width: w * 0.72, height: 36,
-        backgroundColor: "#A8E060",
-        borderRadius: 20,
-        borderBottomWidth: 5, borderBottomColor: "#5A9830",
-      }} />
+// ─── Animated HP bar ──────────────────────────────────────────────────────────
 
-      {/* Player platform (lower-left arc) */}
-      <View style={{
-        position: "absolute",
-        left: -20, bottom: h * 0.12,
-        width: w * 0.72, height: 44,
-        backgroundColor: "#58A820",
-        borderRadius: 22,
-        borderBottomWidth: 6, borderBottomColor: "#356818",
-      }} />
+function AnimatedHpBar({
+  current, max, color,
+  bgColor = "#DDEEFF", height = 13, showText = true,
+}: {
+  current: number; max: number; color: string;
+  bgColor?: string; height?: number; showText?: boolean;
+}) {
+  const pct  = Math.max(0, Math.min(1, current / max));
+  const anim = useRef(new Animated.Value(pct)).current;
+  useEffect(() => {
+    Animated.timing(anim, { toValue: pct, duration: 400, useNativeDriver: false }).start();
+  }, [pct]);
 
-      {/* Ground base */}
-      <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: h * 0.18, backgroundColor: "#4A9018" }} />
-
-      {/* Pixel-art grid dots */}
-      {Array.from({ length: 6 }, (_, r) =>
-        Array.from({ length: 12 }, (_, c) => (
-          <View key={`d${r}_${c}`} style={{
-            position: "absolute",
-            top: h * 0.55 + r * 14,
-            left: c * (w / 11),
-            width: 3, height: 3,
-            backgroundColor: "rgba(0,0,0,0.12)",
-            borderRadius: 1,
-          }} />
-        ))
+  return (
+    <View style={[styles.hpBarWrap, { height, backgroundColor: bgColor, borderRadius: height / 2 }]}>
+      <Animated.View style={[styles.hpBarFill, {
+        backgroundColor: color,
+        borderRadius: height / 2,
+        width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+      }]} />
+      {showText && (
+        <Text style={styles.hpBarText}>{current.toLocaleString()} / {max.toLocaleString()}</Text>
       )}
     </View>
   );
 }
 
-// ─── Pokemon-style HP bar ─────────────────────────────────────────────────────
+// ─── Rage bar — gray/black palette, flashes red at 100% ───────────────────────
 
-function PokeHpBar({ current, max, small = false }: { current: number; max: number; small?: boolean }) {
-  const pct  = Math.max(0, Math.min(1, current / max));
-  const anim = useRef(new Animated.Value(pct)).current;
-
-  useEffect(() => {
-    Animated.timing(anim, { toValue: pct, duration: 500, useNativeDriver: false }).start();
-  }, [pct]);
-
-  const barColor = pct > 0.5 ? "#50C840" : pct > 0.25 ? "#F8D020" : "#F03020";
-  const h = small ? 6 : 8;
-
-  return (
-    <View style={{ width: "100%" }}>
-      <View style={[pkStyles.hpBarOuter, { height: h }]}>
-        <View style={[pkStyles.hpBarInner, { height: h }]}>
-          <Animated.View style={{
-            position: "absolute", left: 0, top: 0, bottom: 0,
-            backgroundColor: barColor,
-            width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-            borderRadius: 2,
-          }} />
-        </View>
-      </View>
-    </View>
-  );
-}
-
-// ─── RAGE progress bar (enemy skill charge) ───────────────────────────────────
-
-function RageStrip({ current, max }: { current: number; max: number }) {
+function RageBar({ current, max }: { current: number; max: number }) {
   const pct     = current / max;
   const anim    = useRef(new Animated.Value(pct)).current;
   const pulseOp = useRef(new Animated.Value(1)).current;
+  const flashBg = useRef(new Animated.Value(0)).current;
   const loopRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
@@ -113,37 +146,44 @@ function RageStrip({ current, max }: { current: number; max: number }) {
     loopRef.current?.stop();
     if (pct >= 1) {
       loopRef.current = Animated.loop(Animated.sequence([
-        Animated.timing(pulseOp, { toValue: 0.2, duration: 100, useNativeDriver: true }),
-        Animated.timing(pulseOp, { toValue: 1,   duration: 100, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 0.15, duration: 120, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 1,    duration: 120, useNativeDriver: true }),
+      ]));
+      loopRef.current.start();
+    } else if (pct > 0.75) {
+      loopRef.current = Animated.loop(Animated.sequence([
+        Animated.timing(pulseOp, { toValue: 0.45, duration: 280, useNativeDriver: true }),
+        Animated.timing(pulseOp, { toValue: 1,    duration: 280, useNativeDriver: true }),
       ]));
       loopRef.current.start();
     } else {
       pulseOp.setValue(1);
     }
     return () => loopRef.current?.stop();
-  }, [pct >= 1]);
+  }, [pct >= 1, pct > 0.75]);
 
-  const fillColor = pct < 0.5 ? "#888" : pct < 0.8 ? "#555" : "#111";
+  // Fill color: gradient from gray → charcoal → black
+  const fillColor = pct < 0.5 ? "#888888" : pct < 0.8 ? "#444444" : "#111111";
 
   return (
-    <Animated.View style={[pkStyles.rageRow, { opacity: pulseOp }]}>
-      <Text style={pkStyles.rageLabel}>RAGE</Text>
-      <View style={pkStyles.rageBarOuter}>
-        <View style={pkStyles.rageBarInner}>
-          <Animated.View style={{
-            position: "absolute", left: 0, top: 0, bottom: 0,
+    <View style={styles.rageRow}>
+      <Text style={styles.rageLabel}>💀 RAGE</Text>
+      <Animated.View style={[styles.rageBarWrap, { opacity: pulseOp }]}>
+        <View style={styles.rageBarBg}>
+          <Animated.View style={[styles.rageBarFill, {
             backgroundColor: fillColor,
             width: anim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-            borderRadius: 2,
-          }} />
+          }]} />
         </View>
-      </View>
-      {pct >= 1 && <Text style={pkStyles.rageFullText}>MAX</Text>}
-    </Animated.View>
+      </Animated.View>
+      {pct >= 1 && (
+        <Text style={styles.rageFullText}>💢</Text>
+      )}
+    </View>
   );
 }
 
-// ─── Combo badge (absolute overlay) ──────────────────────────────────────────
+// ─── Combo badge ─────────────────────────────────────────────────────────────
 
 function ComboBadge() {
   const { comboCount, isFever } = useGame();
@@ -151,23 +191,25 @@ function ComboBadge() {
   const loopRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
-    loopRef.current?.stop();
     if (comboCount > 1 && isFever) {
+      loopRef.current?.stop();
       loopRef.current = Animated.loop(Animated.sequence([
-        Animated.timing(flash, { toValue: 0.2, duration: 110, useNativeDriver: true }),
-        Animated.timing(flash, { toValue: 1,   duration: 110, useNativeDriver: true }),
+        Animated.timing(flash, { toValue: 0.25, duration: 120, useNativeDriver: true }),
+        Animated.timing(flash, { toValue: 1,    duration: 120, useNativeDriver: true }),
       ]));
       loopRef.current.start();
     } else {
+      loopRef.current?.stop();
       flash.setValue(1);
     }
     return () => loopRef.current?.stop();
   }, [comboCount, isFever]);
 
   if (comboCount <= 1 || !isFever) return null;
+
   return (
-    <Animated.View style={[pkStyles.comboBadge, { opacity: flash }]}>
-      <Text style={pkStyles.comboTxt}>COMBO ×{comboCount}</Text>
+    <Animated.View style={[styles.comboBadge, { opacity: flash }]}>
+      <Text style={styles.comboText}>COMBO ×{comboCount}</Text>
     </Animated.View>
   );
 }
@@ -220,6 +262,7 @@ function BattleMenuModal({ visible, onClose }: { visible: boolean; onClose: () =
   const handleQuitConfirm = () => {
     setShowQuit(false);
     onClose();
+    // Navigate home after brief defeat delay
     setTimeout(() => {
       const { router } = require("expo-router");
       router.replace("/");
@@ -244,12 +287,18 @@ function BattleMenuModal({ visible, onClose }: { visible: boolean; onClose: () =
               <VolumeSlider value={vol} onChange={handleVol} />
             </View>
             <View style={mStyles.divider} />
-            <TouchableOpacity style={mStyles.quitBtn} onPress={() => setShowQuit(true)} activeOpacity={0.8}>
+            <TouchableOpacity
+              style={mStyles.quitBtn}
+              onPress={() => setShowQuit(true)}
+              activeOpacity={0.8}
+            >
               <Text style={mStyles.quitTxt}>🚪 전투 종료</Text>
             </TouchableOpacity>
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
+
+      {/* Quit confirmation */}
       <Modal visible={showQuit} transparent animationType="fade" onRequestClose={() => setShowQuit(false)}>
         <View style={mStyles.overlay}>
           <View style={mStyles.confirmCard}>
@@ -270,7 +319,36 @@ function BattleMenuModal({ visible, onClose }: { visible: boolean; onClose: () =
   );
 }
 
-// ─── Boss info modal ───────────────────────────────────────────────────────────
+const mStyles = StyleSheet.create({
+  overlay:     { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
+  card:        { width: "100%", maxWidth: 340, backgroundColor: "#FFFFFF", borderRadius: 20, padding: 22, elevation: 10 },
+  header:      { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  title:       { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
+  closeBtn:    { width: 28, height: 28, borderRadius: 14, backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center" },
+  closeTxt:    { fontSize: 14, color: "#555", fontWeight: "700" },
+  divider:     { height: 1, backgroundColor: "#EEEEEE", marginVertical: 14 },
+  section:     { gap: 10 },
+  sectionTitle:{ fontSize: 14, fontWeight: "800", color: "#1A1A3E" },
+  sectionLabel:{ fontSize: 12, color: "#7788AA", fontWeight: "600" },
+  sliderRow:   { flexDirection: "row", alignItems: "center", gap: 10 },
+  sliderTrack: { height: 8, backgroundColor: "#E0E0EE", borderRadius: 4, position: "relative", justifyContent: "center" },
+  sliderFill:  { position: "absolute", left: 0, top: 0, bottom: 0, backgroundColor: "#7C3AED", borderRadius: 4 },
+  sliderThumb: { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFF", borderWidth: 2, borderColor: "#7C3AED", top: -8, shadowColor: "#7C3AED", shadowRadius: 4, shadowOpacity: 0.4, elevation: 4 },
+  sliderIcon:  { fontSize: 16 },
+  sliderPct:   { fontSize: 12, fontWeight: "700", color: "#445566", width: 34 },
+  quitBtn: { marginTop: 4, paddingVertical: 12, backgroundColor: "#FEE2E2", borderRadius: 12, alignItems: "center" },
+  quitTxt: { fontSize: 14, fontWeight: "800", color: "#DC2626" },
+  confirmCard: { width: "90%", maxWidth: 320, backgroundColor: "#FFF", borderRadius: 20, padding: 24, gap: 14, alignItems: "center" },
+  confirmTitle:{ fontSize: 16, fontWeight: "900", color: "#1A1A3E", textAlign: "center" },
+  confirmSub:  { fontSize: 12, color: "#DC2626", fontWeight: "600", textAlign: "center" },
+  confirmBtns: { flexDirection: "row", gap: 12, width: "100%" },
+  confirmNo:   { flex: 1, backgroundColor: "#F0F0F8", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  confirmNoTxt:{ fontSize: 14, fontWeight: "700", color: "#334155" },
+  confirmYes:  { flex: 1, backgroundColor: "#DC2626", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
+  confirmYesTxt:{ fontSize: 14, fontWeight: "900", color: "#FFF" },
+});
+
+// ─── Boss info modal — includes ATK stat + updated normal attack desc ─────────
 
 function BossInfoModal({ visible, boss, bossType, onClose }: {
   visible: boolean;
@@ -280,40 +358,62 @@ function BossInfoModal({ visible, boss, bossType, onClose }: {
 }) {
   const bossNames = ["다크 드래곤", "아이스 위저드", "라바 골렘", "섀도우 나이트", "썬더 이글"];
   const bossName  = bossNames[bossType % bossNames.length];
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={infoStyles.overlay}>
-        <View style={infoStyles.card}>
-          <View style={infoStyles.header}>
-            <Text style={infoStyles.title}>👾 적군 정보</Text>
-            <TouchableOpacity onPress={onClose} style={infoStyles.closeBtn}>
-              <Text style={infoStyles.closeTxt}>✕</Text>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalCard}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>👾 적군 정보</Text>
+            <TouchableOpacity onPress={onClose} style={styles.modalCloseBtn}>
+              <Text style={styles.modalCloseTxt}>✕</Text>
             </TouchableOpacity>
           </View>
-          <View style={infoStyles.portrait}>
+
+          <View style={styles.bossPortrait}>
             <PixelBoss bossAnim="idle" bossType={bossType} />
-            <Text style={infoStyles.portraitName}>{bossName}</Text>
+            <Text style={styles.bossPortraitName}>{bossName}</Text>
           </View>
-          {[
-            ["❤️ HP", boss.maxHp.toLocaleString()],
-            ["⚔️ ATK", boss.atk.toLocaleString()],
-            ["🛡️ DEF", String(boss.def)],
-            ["⚡ RAGE", String(boss.maxRage)],
-          ].map(([k, v]) => (
-            <View key={k} style={infoStyles.statRow}>
-              <Text style={infoStyles.statKey}>{k}</Text>
-              <Text style={infoStyles.statVal}>{v}</Text>
+
+          <View style={styles.statGrid}>
+            <View style={styles.statRow}>
+              <Text style={styles.statKey}>❤️ HP</Text>
+              <Text style={styles.statVal}>{boss.maxHp.toLocaleString()}</Text>
             </View>
-          ))}
-          <View style={infoStyles.skillSection}>
-            <Text style={infoStyles.skillHeader}>🗡️ 스킬</Text>
-            <Text style={infoStyles.skillDesc}>
-              일반 공격: RAGE 10%마다 발동 — {boss.atk.toLocaleString()} 고정 데미지{"\n"}
-              천지개벽: RAGE MAX — 전체 10,000 고정 데미지
-            </Text>
+            <View style={styles.statRow}>
+              <Text style={styles.statKey}>⚔️ ATK</Text>
+              <Text style={styles.statVal}>{boss.atk.toLocaleString()}</Text>
+            </View>
+            <View style={styles.statRow}>
+              <Text style={styles.statKey}>🛡️ DEF</Text>
+              <Text style={styles.statVal}>{boss.def}</Text>
+            </View>
+            <View style={styles.statRow}>
+              <Text style={styles.statKey}>⚡ RAGE</Text>
+              <Text style={styles.statVal}>{boss.maxRage}</Text>
+            </View>
           </View>
-          <TouchableOpacity style={infoStyles.okBtn} onPress={onClose}>
-            <Text style={infoStyles.okTxt}>확인</Text>
+
+          <View style={styles.skillSection}>
+            <Text style={styles.skillHeader}>🗡️ 스킬 정보</Text>
+            <View style={styles.skillItem}>
+              <Text style={styles.skillName}>일반 공격</Text>
+              <Text style={styles.skillDesc}>
+                RAGE 게이지가 10% 증가할 때마다 자동 발동.{"\n"}
+                랜덤 아군 1명에게 {boss.atk.toLocaleString()} 고정 데미지를 줍니다.
+              </Text>
+            </View>
+            <View style={[styles.skillItem, styles.skillItemBoss]}>
+              <Text style={[styles.skillName, { color: "#DC2626" }]}>천지개벽 ⚡</Text>
+              <Text style={styles.skillDesc}>
+                RAGE 게이지가 가득 찰 때 발동.{"\n"}
+                전체 아군에게 10,000 고정 데미지를 줍니다.
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity style={styles.modalOkBtn} onPress={onClose}>
+            <Text style={styles.modalOkTxt}>확인</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -321,25 +421,13 @@ function BossInfoModal({ visible, boss, bossType, onClose }: {
   );
 }
 
-// ─── Ally pixel-art placeholder ───────────────────────────────────────────────
-
-function AllySprite({ emoji, color }: { emoji: string; color: string }) {
-  return (
-    <View style={[pkStyles.allySprite, { borderColor: color }]}>
-      <Text style={pkStyles.allyEmoji}>{emoji}</Text>
-    </View>
-  );
-}
-
 // ─── BattleArea ───────────────────────────────────────────────────────────────
 
 export default function BattleArea() {
   const insets = useSafeAreaInsets();
-  const topPad = Platform.OS === "web" ? 44 : insets.top;
-
-  const { boss, bossAnim, allies, currentAllyIdx, allySkillGauges, combatHits } = useGame();
-
-  const [size, setSize]       = useState({ w: W, h: 220 });
+  const { boss, bossAnim, score, combatHits } = useGame();
+  const topPad = Platform.OS === "web" ? 67 : insets.top;
+  const [bgSize, setBgSize] = useState({ w: W, h: 220 });
   const [showInfo, setShowInfo] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
 
@@ -359,96 +447,79 @@ export default function BattleArea() {
     ]).start();
   }, [combatHits]);
 
+  // Determine boss type from dungeonId (route param)
   const { dungeonId, tileType } = useLocalSearchParams<{ dungeonId: string; tileType: string }>();
   const numericDungeonId = parseInt(String(dungeonId ?? "0"), 10) || 0;
   const isBossTile = tileType === "boss";
-  const bossType = isBossTile ? 4 + (numericDungeonId % 4) : numericDungeonId % 4;
-
-  const currentAlly = allies[currentAllyIdx];
-  const bossNames   = ["다크 드래곤", "아이스 위저드", "라바 골렘", "섀도우 나이트", "썬더 이글"];
-  const bossName    = bossNames[bossType % bossNames.length];
-  const bossLv      = 20 + numericDungeonId * 8;
+  // Boss tiles get the bigger variants (4-7), regular battles get 0-3
+  const bossType = isBossTile
+    ? 4 + (numericDungeonId % 4)
+    : numericDungeonId % 4;
 
   return (
     <View
-      style={pkStyles.container}
+      style={[styles.container, { paddingTop: topPad + 4 }]}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
-        setSize({ w: width, h: height });
+        setBgSize({ w: width, h: height });
       }}
     >
-      {/* Background */}
-      <PokeBackground w={size.w} h={size.h} />
+      <NeonGeoBg w={bgSize.w} h={bgSize.h} />
 
-      {/* ── ENEMY SIDE (top) ── */}
-      {/* Enemy stats box — top LEFT */}
-      <View style={[pkStyles.enemyStatBox, { top: topPad + 2 }]}>
-        <View style={pkStyles.statBoxHeader}>
-          <Text style={pkStyles.pokeName} numberOfLines={1}>{bossName}</Text>
-          <Text style={pkStyles.pokeLv}>Lv{bossLv}</Text>
+      {/* SCORE (left) + COMBO (absolute center) + MENU (right) */}
+      <View style={styles.topBar}>
+        <View>
+          <Text style={styles.statLabel}>SCORE</Text>
+          <Text style={styles.statValue}>{score.toLocaleString()}</Text>
         </View>
-        <View style={pkStyles.hpLabelRow}>
-          <Text style={pkStyles.hpLabel}>HP</Text>
-          <PokeHpBar current={boss.hp} max={boss.maxHp} />
+        <View style={styles.comboCenterWrap} pointerEvents="none">
+          <ComboBadge />
         </View>
-        <RageStrip current={boss.rage} max={boss.maxRage} />
+        <TouchableOpacity onPress={() => setShowMenu(true)} style={styles.menuBtn}>
+          <Text style={styles.menuBtnTxt}>☰</Text>
+        </TouchableOpacity>
       </View>
 
-      {/* Boss sprite — top RIGHT */}
-      <View style={[pkStyles.bossArea, { top: topPad }]} pointerEvents="none">
-        <PixelBoss bossAnim={bossAnim} bossType={bossType} />
-        {boss.hp <= 0 && (
-          <View style={pkStyles.deadOverlay}>
-            <Text style={pkStyles.deadText}>DEFEATED</Text>
-          </View>
-        )}
+      {/* Boss section */}
+      <View style={styles.bossSection}>
+        <View style={styles.bossHpRow}>
+          <Text style={styles.bossHpLabel}>⚔️ BOSS</Text>
+          <AnimatedHpBar
+            current={boss.hp}
+            max={boss.maxHp}
+            color="#EF4444"
+            bgColor="#FFE0E0"
+            height={14}
+          />
+        </View>
+
+        <View style={styles.infoRow}>
+          <TouchableOpacity style={styles.infoBtn} onPress={() => setShowInfo(true)}>
+            <Text style={styles.infoBtnText}>📋 정보 보기</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.bossCanvas}>
+          <PixelBoss bossAnim={bossAnim} bossType={bossType} />
+          {boss.hp <= 0 && (
+            <View style={styles.deadOverlay}>
+              <Text style={styles.deadText}>DEFEATED</Text>
+            </View>
+          )}
+        </View>
+
+        <RageBar current={boss.rage} max={boss.maxRage} />
       </View>
 
-      {/* ── PLAYER SIDE (bottom) ── */}
-      {/* Ally sprite — bottom LEFT */}
-      {currentAlly && (
-        <View style={pkStyles.allyArea} pointerEvents="none">
-          <AllySprite emoji={currentAlly.emoji} color={currentAlly.borderColor} />
-        </View>
-      )}
-
-      {/* Player stats box — bottom RIGHT */}
-      {currentAlly && (
-        <View style={pkStyles.playerStatBox}>
-          <View style={pkStyles.statBoxHeader}>
-            <Text style={pkStyles.pokeName} numberOfLines={1}>{currentAlly.name}</Text>
-            <Text style={pkStyles.pokeLv}>Lv{Math.floor((allySkillGauges[currentAllyIdx] ?? 0) / 10 + 15)}</Text>
-          </View>
-          <View style={pkStyles.hpLabelRow}>
-            <Text style={pkStyles.hpLabel}>HP</Text>
-            <PokeHpBar current={currentAlly.hp} max={currentAlly.maxHp} />
-          </View>
-          <Text style={pkStyles.hpNumbers}>
-            {currentAlly.hp.toLocaleString()} / {currentAlly.maxHp.toLocaleString()}
-          </Text>
-        </View>
-      )}
-
-      {/* Boss hit flash */}
+      {/* Boss hit flash overlay */}
       <Animated.View
         pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { backgroundColor: "#FFFFFF", opacity: bossFlashOp, zIndex: 50 }]}
+        style={[StyleSheet.absoluteFill, {
+          backgroundColor: "#FFFFFF",
+          opacity: bossFlashOp,
+          zIndex: 50,
+        }]}
       />
-
-      {/* Combo badge (center top) */}
-      <View style={pkStyles.comboCenterWrap} pointerEvents="none">
-        <ComboBadge />
-      </View>
-
-      {/* Menu + info buttons — top right corner */}
-      <View style={[pkStyles.topBtns, { top: topPad + 2 }]}>
-        <TouchableOpacity style={pkStyles.iconBtn} onPress={() => setShowInfo(true)}>
-          <Text style={pkStyles.iconBtnTxt}>📋</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={pkStyles.iconBtn} onPress={() => setShowMenu(true)}>
-          <Text style={pkStyles.iconBtnTxt}>☰</Text>
-        </TouchableOpacity>
-      </View>
 
       <BossInfoModal visible={showInfo} boss={boss} bossType={bossType} onClose={() => setShowInfo(false)} />
       <BattleMenuModal visible={showMenu} onClose={() => setShowMenu(false)} />
@@ -456,283 +527,143 @@ export default function BattleArea() {
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const pkStyles = StyleSheet.create({
+const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: "#F0F8FF",
+    paddingHorizontal: 12,
+    paddingBottom: 4,
     overflow: "hidden",
-    position: "relative",
   },
-
-  // Enemy stat box — top-left (top is set dynamically via topPad)
-  enemyStatBox: {
-    position: "absolute",
-    left: 8,
-    width: "52%",
-    backgroundColor: "#FFFFF0",
-    borderWidth: 3,
-    borderColor: "#202820",
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    gap: 3,
-    zIndex: 10,
-    shadowColor: "#000",
-    shadowRadius: 3,
-    shadowOpacity: 0.3,
-    elevation: 4,
-  },
-  // Player stat box — bottom-right
-  playerStatBox: {
-    position: "absolute",
-    bottom: 14,
-    right: 8,
-    width: "54%",
-    backgroundColor: "#FFFFF0",
-    borderWidth: 3,
-    borderColor: "#202820",
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    gap: 3,
-    zIndex: 10,
-    shadowColor: "#000",
-    shadowRadius: 3,
-    shadowOpacity: 0.3,
-    elevation: 4,
-  },
-  statBoxHeader: {
+  topBar: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
+    marginBottom: 4,
+    zIndex: 2,
   },
-  pokeName: {
-    fontSize: 12,
-    fontWeight: "900",
-    color: "#101010",
-    flex: 1,
-    letterSpacing: 0.3,
+  statLabel: {
+    fontSize: 9, color: "#6688AA", fontWeight: "700", letterSpacing: 1.5,
   },
-  pokeLv: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: "#303030",
-    marginLeft: 4,
+  statValue: {
+    fontSize: 18, color: "#1A2A4A", fontWeight: "800",
   },
-  hpLabelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  hpLabel: {
-    fontSize: 9,
-    fontWeight: "900",
-    color: "#202820",
-    letterSpacing: 0.5,
-    width: 16,
-  },
-  hpNumbers: {
-    fontSize: 9,
-    fontWeight: "700",
-    color: "#303030",
-    textAlign: "right",
-    marginTop: 1,
-  },
-
-  // HP bar
-  hpBarOuter: {
-    flex: 1,
-    backgroundColor: "#606060",
-    borderRadius: 3,
-    padding: 1,
-    borderWidth: 1,
-    borderColor: "#303030",
-  },
-  hpBarInner: {
-    flex: 1,
-    backgroundColor: "#202020",
-    borderRadius: 2,
-    overflow: "hidden",
-    position: "relative",
-  },
-
-  // Rage strip
-  rageRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 1,
-  },
-  rageLabel: {
-    fontSize: 7,
-    fontWeight: "900",
-    color: "#444",
-    letterSpacing: 0.3,
-    width: 28,
-  },
-  rageBarOuter: {
-    flex: 1,
-    height: 5,
-    backgroundColor: "#606060",
-    borderRadius: 2,
-    padding: 1,
-    borderWidth: 1,
-    borderColor: "#303030",
-  },
-  rageBarInner: {
-    flex: 1,
-    backgroundColor: "#202020",
-    borderRadius: 1,
-    overflow: "hidden",
-    position: "relative",
-  },
-  rageFullText: {
-    fontSize: 7,
-    fontWeight: "900",
-    color: "#CC0000",
-    marginLeft: 2,
-  },
-
-  // Boss sprite area — right side, upper half (top set dynamically)
-  bossArea: {
-    position: "absolute",
-    right: 4,
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 5,
-  },
-
-  // Ally sprite area — left side, lower half
-  allyArea: {
-    position: "absolute",
-    left: 8,
-    bottom: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 5,
-  },
-  allySprite: {
-    width: 72,
-    height: 72,
-    borderRadius: 8,
-    borderWidth: 2.5,
-    backgroundColor: "rgba(255,255,255,0.18)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  allyEmoji: {
-    fontSize: 46,
-  },
-
-  deadOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0,0,0,0.6)",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 4,
-  },
-  deadText: {
-    color: "#FFAA00",
-    fontWeight: "900",
-    fontSize: 13,
-    letterSpacing: 2,
-  },
-
-  // Combo badge
   comboBadge: {
     backgroundColor: "#7700FF",
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderWidth: 1.5,
-    borderColor: "#CC88FF",
+    borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4,
+    borderWidth: 1.5, borderColor: "#CC88FF",
+    marginTop: 2, alignItems: "center",
   },
-  comboTxt: {
-    color: "#FFF",
-    fontWeight: "900",
-    fontSize: 11,
-    letterSpacing: 0.8,
+  comboText: {
+    color: "#FFF", fontWeight: "900", fontSize: 12, letterSpacing: 0.8,
   },
   comboCenterWrap: {
     position: "absolute",
     left: 0, right: 0,
-    bottom: 8,
     alignItems: "center",
-    zIndex: 20,
+    top: 0,
   },
+  menuBtn: {
+    width: 34, height: 34,
+    backgroundColor: "rgba(255,255,255,0.9)",
+    borderRadius: 9,
+    borderWidth: 1, borderColor: "#BBCCEE",
+    alignItems: "center", justifyContent: "center",
+  },
+  menuBtnTxt: {
+    fontSize: 18, fontWeight: "700", color: "#2244AA",
+  },
+  bossSection: {
+    flex: 1, alignItems: "center", justifyContent: "center", gap: 3, zIndex: 2,
+    paddingTop: 12,
+  },
+  bossHpRow: {
+    width: "92%", flexDirection: "row", alignItems: "center", gap: 8,
+  },
+  bossHpLabel: {
+    fontSize: 10, fontWeight: "800", color: "#DC2626", letterSpacing: 0.5, width: 52,
+  },
+  infoRow: {
+    width: "92%", alignItems: "flex-end",
+  },
+  infoBtn: {
+    backgroundColor: "#EEF4FF",
+    borderWidth: 1, borderColor: "#BBCEFF",
+    borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3,
+  },
+  infoBtnText: {
+    fontSize: 10, fontWeight: "700", color: "#3344AA",
+  },
+  hpBarWrap: {
+    flex: 1, overflow: "hidden", position: "relative", justifyContent: "center",
+  },
+  hpBarFill: { position: "absolute", left: 0, top: 0, bottom: 0 },
+  hpBarText: {
+    position: "absolute", right: 6,
+    fontSize: 8, color: "#555577", fontWeight: "700",
+  },
+  bossCanvas: { alignItems: "center", justifyContent: "center" },
+  deadOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(255,255,255,0.65)",
+    alignItems: "center", justifyContent: "center",
+  },
+  deadText: { color: "#DC2626", fontWeight: "900", fontSize: 14, letterSpacing: 3 },
 
-  // Top buttons (menu + info) — top set dynamically via topPad
-  topBtns: {
-    position: "absolute",
-    right: 8,
-    flexDirection: "row",
-    gap: 6,
-    zIndex: 30,
+  // Rage bar — gray/black theme
+  rageRow: {
+    width: "92%", flexDirection: "row", alignItems: "center", gap: 8,
   },
-  iconBtn: {
-    width: 30,
-    height: 30,
-    backgroundColor: "rgba(255,255,240,0.92)",
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: "#404040",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowRadius: 2,
-    shadowOpacity: 0.25,
-    elevation: 3,
+  rageLabel: {
+    fontSize: 9, fontWeight: "800", color: "#555555", letterSpacing: 0.5, width: 52,
   },
-  iconBtnTxt: {
-    fontSize: 14,
+  rageBarWrap: { flex: 1 },
+  rageBarBg: {
+    height: 8, backgroundColor: "#CCCCCC", borderRadius: 4, overflow: "hidden",
+    borderWidth: 1, borderColor: "#999999",
   },
-});
+  rageBarFill: { height: "100%", borderRadius: 4 },
+  rageFullText: { color: "#111111", fontWeight: "900", fontSize: 16, letterSpacing: 1 },
 
-const mStyles = StyleSheet.create({
-  overlay:     { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
-  card:        { width: "100%", maxWidth: 340, backgroundColor: "#FFFFFF", borderRadius: 20, padding: 22, elevation: 10 },
-  header:      { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  title:       { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
-  closeBtn:    { width: 28, height: 28, borderRadius: 14, backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center" },
-  closeTxt:    { fontSize: 14, color: "#555", fontWeight: "700" },
-  divider:     { height: 1, backgroundColor: "#EEEEEE", marginVertical: 14 },
-  section:     { gap: 10 },
-  sectionTitle:{ fontSize: 14, fontWeight: "800", color: "#1A1A3E" },
-  sectionLabel:{ fontSize: 12, color: "#7788AA", fontWeight: "600" },
-  sliderRow:   { flexDirection: "row", alignItems: "center", gap: 10 },
-  sliderTrack: { height: 8, backgroundColor: "#E0E0EE", borderRadius: 4, position: "relative", justifyContent: "center" },
-  sliderFill:  { position: "absolute", left: 0, top: 0, bottom: 0, backgroundColor: "#7C3AED", borderRadius: 4 },
-  sliderThumb: { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFF", borderWidth: 2, borderColor: "#7C3AED", top: -8, shadowColor: "#7C3AED", shadowRadius: 4, shadowOpacity: 0.4, elevation: 4 },
-  sliderIcon:  { fontSize: 16 },
-  sliderPct:   { fontSize: 12, fontWeight: "700", color: "#445566", width: 34 },
-  quitBtn:     { marginTop: 4, paddingVertical: 12, backgroundColor: "#FEE2E2", borderRadius: 12, alignItems: "center" },
-  quitTxt:     { fontSize: 14, fontWeight: "800", color: "#DC2626" },
-  confirmCard: { width: "90%", maxWidth: 320, backgroundColor: "#FFF", borderRadius: 20, padding: 24, gap: 14, alignItems: "center" },
-  confirmTitle:{ fontSize: 16, fontWeight: "900", color: "#1A1A3E", textAlign: "center" },
-  confirmSub:  { fontSize: 12, color: "#DC2626", fontWeight: "600", textAlign: "center" },
-  confirmBtns: { flexDirection: "row", gap: 12, width: "100%" },
-  confirmNo:   { flex: 1, backgroundColor: "#F0F0F8", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
-  confirmNoTxt:{ fontSize: 14, fontWeight: "700", color: "#334155" },
-  confirmYes:  { flex: 1, backgroundColor: "#DC2626", borderRadius: 12, paddingVertical: 12, alignItems: "center" },
-  confirmYesTxt:{ fontSize: 14, fontWeight: "900", color: "#FFF" },
-});
-
-const infoStyles = StyleSheet.create({
-  overlay:     { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center", padding: 24 },
-  card:        { width: "100%", maxWidth: 340, backgroundColor: "#FFF", borderRadius: 16, padding: 20, gap: 10, elevation: 10 },
-  header:      { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  title:       { fontSize: 16, fontWeight: "900", color: "#1A1A3E" },
-  closeBtn:    { width: 28, height: 28, borderRadius: 14, backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center" },
-  closeTxt:    { fontSize: 14, color: "#555", fontWeight: "700" },
-  portrait:    { alignItems: "center", gap: 6, paddingVertical: 8 },
-  portraitName:{ fontSize: 14, fontWeight: "800", color: "#1A2A4A" },
-  statRow:     { flexDirection: "row", justifyContent: "space-between", paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: "#EEEEEE" },
-  statKey:     { fontSize: 13, color: "#445566", fontWeight: "600" },
-  statVal:     { fontSize: 13, color: "#1A1A3E", fontWeight: "800" },
-  skillSection:{ backgroundColor: "#F8F8FF", borderRadius: 8, padding: 12, gap: 4 },
-  skillHeader: { fontSize: 13, fontWeight: "900", color: "#1A1A3E", marginBottom: 4 },
-  skillDesc:   { fontSize: 11, color: "#445566", lineHeight: 18 },
-  okBtn:       { backgroundColor: "#6C3AED", borderRadius: 12, paddingVertical: 12, alignItems: "center", marginTop: 4 },
-  okTxt:       { color: "#FFF", fontWeight: "900", fontSize: 15 },
+  // Boss info modal
+  modalOverlay: {
+    flex: 1, backgroundColor: "rgba(0,0,0,0.55)",
+    alignItems: "center", justifyContent: "center", padding: 20,
+  },
+  modalCard: {
+    width: "100%", maxWidth: 360,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20, padding: 20,
+    borderWidth: 2, borderColor: "#EEF0FF",
+  },
+  modalHeader: {
+    flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12,
+  },
+  modalTitle: { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
+  modalCloseBtn: {
+    width: 28, height: 28, borderRadius: 14,
+    backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center",
+  },
+  modalCloseTxt: { fontSize: 14, color: "#555", fontWeight: "700" },
+  bossPortrait: { alignItems: "center", marginBottom: 12 },
+  bossPortraitName: { fontSize: 14, fontWeight: "800", color: "#1A1A3E", marginTop: 4 },
+  statGrid: {
+    backgroundColor: "#F8F9FF", borderRadius: 12, padding: 10, marginBottom: 12, gap: 6,
+  },
+  statRow: { flexDirection: "row", justifyContent: "space-between" },
+  statKey: { fontSize: 12, color: "#6677AA", fontWeight: "600" },
+  statVal: { fontSize: 12, color: "#1A1A3E", fontWeight: "800" },
+  skillSection: { marginBottom: 14, gap: 8 },
+  skillHeader: { fontSize: 13, fontWeight: "900", color: "#1A1A3E" },
+  skillItem: {
+    backgroundColor: "#F0F4FF", borderRadius: 10, padding: 10,
+    borderLeftWidth: 3, borderLeftColor: "#7C3AED",
+  },
+  skillItemBoss: { borderLeftColor: "#DC2626", backgroundColor: "#FFF0F0" },
+  skillName: { fontSize: 12, fontWeight: "800", color: "#3344AA", marginBottom: 2 },
+  skillDesc: { fontSize: 11, color: "#445566", lineHeight: 16 },
+  modalOkBtn: {
+    backgroundColor: "#6C3AED", borderRadius: 12, paddingVertical: 12, alignItems: "center",
+  },
+  modalOkTxt: { color: "#FFFFFF", fontWeight: "900", fontSize: 14, letterSpacing: 0.5 },
 });
