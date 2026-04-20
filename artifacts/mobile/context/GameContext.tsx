@@ -248,24 +248,35 @@ function chainColor(path: [number, number][], grid: Cell[][]): BlockColor | null
   return null;
 }
 
-// Apply gravity: blocks fall down, empty cells at top filled with new blocks
+// Apply gravity: blocks fall down, empty cells at top filled with new blocks.
+// giant_part cells are FIXED — they must never be overwritten.
 function applyGravity(grid: Cell[][], lockedColor?: BlockColor): Cell[][] {
   const g = grid.map((row) => [...row]);
   for (let col = 0; col < GRID_COLS; col++) {
-    let writeRow = GRID_ROWS - 1;
+    // 1. Collect all moveable (non-null, non-giant_part) cells, bottom-to-top
+    const moveable: Cell[] = [];
     for (let row = GRID_ROWS - 1; row >= 0; row--) {
       const cell = g[row][col];
-      // obstacle2 and giant_part stay in place (handled separately)
       if (cell !== null && cell.kind !== "giant_part") {
-        g[writeRow][col] = cell;
-        if (writeRow !== row) g[row][col] = null;
-        writeRow--;
-      } else if (cell === null) {
-        // nothing
+        moveable.push(cell);
       }
     }
-    for (let row = writeRow; row >= 0; row--) {
-      g[row][col] = makeNormalBlock();
+    // 2. Clear every non-giant_part slot in the column
+    for (let row = 0; row < GRID_ROWS; row++) {
+      if (g[row][col]?.kind !== "giant_part") {
+        g[row][col] = null;
+      }
+    }
+    // 3. Re-fill from bottom upward, skipping giant_part slots.
+    //    Existing moveable cells go first (gravity), then new blocks fill the rest.
+    let moveIdx = 0;
+    for (let row = GRID_ROWS - 1; row >= 0; row--) {
+      if (g[row][col]?.kind === "giant_part") continue; // leave these alone
+      if (moveIdx < moveable.length) {
+        g[row][col] = moveable[moveIdx++];
+      } else {
+        g[row][col] = makeNormalBlock();
+      }
     }
   }
   return g;
