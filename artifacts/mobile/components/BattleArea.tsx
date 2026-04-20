@@ -444,7 +444,7 @@ export default function BattleArea() {
 
   return (
     <View
-      style={[styles.container, { paddingTop: topPad + 4 }]}
+      style={[styles.container, { paddingTop: topPad }]}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
         setBgSize({ w: width, h: height });
@@ -485,7 +485,7 @@ export default function BattleArea() {
         {/* Info button */}
         <View style={styles.infoRow}>
           <TouchableOpacity style={styles.infoBtn} onPress={() => setShowInfo(true)}>
-            <Text style={styles.infoBtnText}>📋 그락 정보</Text>
+            <Text style={styles.infoBtnText}>📋 적군 정보</Text>
           </TouchableOpacity>
         </View>
 
@@ -552,7 +552,7 @@ const styles = StyleSheet.create({
   comboCenterWrap: { position: "absolute", left: 0, right: 0, alignItems: "center", top: 0 },
   menuBtn:      { width: 34, height: 34, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 9, borderWidth: 1, borderColor: "#BBCCEE", alignItems: "center", justifyContent: "center" },
   menuBtnTxt:   { fontSize: 18, fontWeight: "700", color: "#2244AA" },
-  bossSection:  { flex: 1, alignItems: "center", justifyContent: "center", gap: 3, zIndex: 2, paddingTop: 12 },
+  bossSection:  { flex: 1, alignItems: "center", justifyContent: "center", gap: 3, zIndex: 2 },
   bossHpRow:    { width: "92%", flexDirection: "row", alignItems: "center", gap: 8 },
   bossHpLabel:  { fontSize: 10, fontWeight: "800", color: "#DC2626", letterSpacing: 0.5, width: 52 },
   infoRow:      { width: "92%", alignItems: "flex-end" },

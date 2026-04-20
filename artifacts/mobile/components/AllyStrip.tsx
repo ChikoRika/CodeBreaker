@@ -234,27 +234,10 @@ const smStyles = StyleSheet.create({
   notReady:     { fontSize: 10, color: "#EF4444", textAlign: "center", fontWeight: "600" },
 });
 
-// ─── Current-turn indicator (single dot) ─────────────────────────────────────
-
-function TurnDot({ color }: { color: string }) {
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulseAnim, { toValue: 0.4, duration: 350, useNativeDriver: true }),
-      Animated.timing(pulseAnim, { toValue: 1,   duration: 350, useNativeDriver: true }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, []);
-  return (
-    <Animated.View style={[styles.turnDot, { backgroundColor: color, opacity: pulseAnim }]} />
-  );
-}
-
 // ─── Portrait card ────────────────────────────────────────────────────────────
 
 function Portrait({
-  ally, allyDef, hp, isCurrentTurn, isAttacking, skillGauge, allyIdx,
+  ally, allyDef, hp, isCurrentTurn, isAttacking, skillGauge, allyIdx, turnsLeft,
 }: {
   ally:          typeof import("@/context/GameContext").ALLY_DEFS[0] & { hp: number };
   allyDef:       typeof ALLY_DEFS[0];
@@ -263,6 +246,7 @@ function Portrait({
   isAttacking:   boolean;
   skillGauge:    number;
   allyIdx:       number;
+  turnsLeft:     number;
 }) {
   const maxHp      = allyDef.maxHp;
   const hpPct      = Math.max(0, Math.min(1, hp / maxHp));
@@ -299,6 +283,14 @@ function Portrait({
   return (
     <View style={styles.portraitGroup}>
       <Animated.View style={[styles.portraitWrap, { transform: [{ scale: scaleAnim }] }]}>
+        {/* "남은 턴 N" label above current-turn portrait */}
+        {isCurrentTurn && (
+          <View style={styles.turnsLeftBadge}>
+            <Text style={[styles.turnsLeftText, { color: allyDef.borderColor }]}>
+              남은 턴 {turnsLeft}
+            </Text>
+          </View>
+        )}
         <TouchableOpacity activeOpacity={0.85} onPress={() => setShowSkill(true)}>
           <Animated.View style={[
             styles.portraitFrame,
@@ -377,9 +369,6 @@ function Portrait({
         </View>
       </Animated.View>
 
-      {/* Current turn indicator */}
-      {isCurrentTurn && <TurnDot color={allyDef.borderColor} />}
-
       <SkillInfoModal
         visible={showSkill}
         allyIdx={allyIdx}
@@ -396,7 +385,7 @@ function Portrait({
 export default function AllyStrip({ attackingElement }: {
   attackingElement?: Element | null;
 }) {
-  const { allies, currentAllyIdx, combatHits, allySkillGauges } = useGame();
+  const { allies, currentAllyIdx, allyTurnsLeft, combatHits, allySkillGauges } = useGame();
   const allyFlashOp  = useRef(new Animated.Value(0)).current;
   const lastHitIdRef = useRef<string | null>(null);
   const animRef      = useRef<Animated.CompositeAnimation | null>(null);
@@ -429,6 +418,7 @@ export default function AllyStrip({ attackingElement }: {
             isAttacking={attackingElement === def.element}
             skillGauge={allySkillGauges[i] ?? 0}
             allyIdx={i}
+            turnsLeft={allyTurnsLeft}
           />
         );
       })}
@@ -521,8 +511,17 @@ const styles = StyleSheet.create({
     fontSize: 7, fontWeight: "900", color: "#FFFFFF", zIndex: 1, letterSpacing: 0.3,
     textShadowColor: "rgba(0,0,0,0.5)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2,
   },
-  turnDot: {
-    width: 10, height: 10, borderRadius: 5,
-    shadowColor: "#22C55E", shadowRadius: 4, shadowOpacity: 0.7, elevation: 2,
+  turnsLeftBadge: {
+    alignSelf: "center",
+    marginBottom: 2,
+    backgroundColor: "rgba(255,255,255,0.9)",
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  turnsLeftText: {
+    fontSize: 9, fontWeight: "900", letterSpacing: 0.3,
   },
 });

@@ -62,9 +62,9 @@ Home → Dungeon List → Dungeon Move (tile board) → Battle
   - useAllySkill(allyIdx) — 단일 파라미터 (allyIdx만)
   - GRID_COLS=6, GRID_ROWS=5; FEVER_MAX=100
 - **Components**:
-  - `BattleArea.tsx` — 보스 HP바, 카운트 디스플레이(빨간 원 3개), 다음스킬 예고, 광폭화 붉은 깜빡임, 그락 정보 모달(3스킬 순환표)
-  - `PuzzleGrid.tsx` — 5색 블록 렌더링, obstacle1(보스썸네일+HP수), obstacle2(어두운 돌), GiantBlockOverlay(절대위치 TouchableOpacity), 속성잠금 쇠사슬 오버레이, boss_phase 그리드 dim
-  - `AllyStrip.tsx` — 3속성(fire/water/wind), 액티브 ally만 WaterFill 게이지, 패시브 ally는 "패시브" 배지, 거대블록 스킬 아이콘(⭐), TurnDot(현재턴 펄스 점), 1스킬모달(일반+거대 2행)
+  - `BattleArea.tsx` — 보스 HP바, 카운트 디스플레이(빨간 원 3개), 다음스킬 예고, 광폭화 붉은 깜빡임, 적군 정보 모달(3스킬 순환표)
+  - `PuzzleGrid.tsx` — 5색 블록 렌더링, obstacle1(보스썸네일+HP수), obstacle2(어두운 돌), GiantBlockOverlay(항상 보라색+아군 썸네일), giant_part 투명 셀, 속성잠금 쇠사슬 오버레이, BOSS/ACTION 페이즈 dim
+  - `AllyStrip.tsx` — 3속성(fire/water/wind), 액티브 ally만 WaterFill 게이지, 패시브 ally는 "패시브" 배지, 거대블록 스킬 아이콘(⭐), "남은 턴 N" 텍스트(현재 아군 위), 1스킬모달(일반+거대 2행)
   - `PixelBoss.tsx` — 8 pixel-art boss 변형 (bossType=0 고정으로 그락)
   - `AttackEffect.tsx` — 아군→보스 투사체 애니메이션
   - `FeverEffect.tsx` — 전체화면 피버 오버레이

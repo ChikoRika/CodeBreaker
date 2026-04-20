@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Dimensions,
+  Image,
   Platform,
   PanResponder,
   StyleSheet,
@@ -20,6 +21,7 @@ import {
   GRID_ROWS,
   FEVER_MAX,
   GiantBlock,
+  ALLY_DEFS,
 } from "@/context/GameContext";
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
@@ -186,10 +188,15 @@ function Obstacle2Cell() {
   );
 }
 
-// ─── Giant block overlay (absolute, covers size×size cells) ──────────────────
+const CHAR_IMAGES_GRID = [
+  require("../assets/images/akane.jpg"),
+  require("../assets/images/miyu.jpg"),
+  require("../assets/images/shizuka.jpg"),
+] as const;
+
+// ─── Giant block overlay — always purple, shows owning ally thumbnail ─────────
 
 function GiantBlockOverlay({ giant, onTap }: { giant: GiantBlock; onTap: () => void }) {
-  const pal   = BLOCK_PALETTE[giant.color];
   const sizeW = giant.size * CELL_SIZE + (giant.size - 1) * CELL_GAP;
   const left  = CONTAINER_PADDING + giant.col * (CELL_SIZE + CELL_GAP);
   const top   = CONTAINER_PADDING + giant.row * (CELL_SIZE + CELL_GAP);
@@ -197,18 +204,19 @@ function GiantBlockOverlay({ giant, onTap }: { giant: GiantBlock; onTap: () => v
   const scaleAnim = useRef(new Animated.Value(0.3)).current;
 
   useEffect(() => {
-    // Pop-in
     Animated.spring(scaleAnim, { toValue: 1, speed: 14, bounciness: 8, useNativeDriver: true }).start();
-    // Slow pulse glow
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulseAnim, { toValue: 1,    duration: 600, useNativeDriver: true }),
-      Animated.timing(pulseAnim, { toValue: 0.75, duration: 600, useNativeDriver: true }),
+      Animated.timing(pulseAnim, { toValue: 1,    duration: 500, useNativeDriver: true }),
+      Animated.timing(pulseAnim, { toValue: 0.75, duration: 500, useNativeDriver: true }),
     ]));
     loop.start();
     return () => loop.stop();
   }, []);
 
   const borderR = BORDER_RADIUS * 1.4;
+  const allyIdx = ALLY_DEFS.findIndex((d) => d.id === giant.allyId);
+  const allyImg = CHAR_IMAGES_GRID[allyIdx >= 0 ? allyIdx : 0];
+  const thumbSize = Math.round(sizeW * 0.4);
 
   return (
     <Animated.View
@@ -223,21 +231,21 @@ function GiantBlockOverlay({ giant, onTap }: { giant: GiantBlock; onTap: () => v
     >
       <TouchableOpacity onPress={onTap} activeOpacity={0.8} style={{ flex: 1 }}>
         <Animated.View style={[styles.giantBlock, {
-          backgroundColor: pal.base,
+          backgroundColor: "#7C3AED",
           borderRadius: borderR,
-          borderColor: pal.shadow,
+          borderColor: "#C084FC",
           opacity: pulseAnim,
           width: sizeW, height: sizeW,
         }]}>
           <View style={styles.giantInner}>
-            <Text style={styles.giantEmoji}>{ELEMENT_EMOJI[giant.color]}</Text>
-            <Text style={styles.giantLabel}>
-              {giant.size}×{giant.size} GIANT
-            </Text>
+            {/* Ally thumbnail */}
+            <View style={{ width: thumbSize, height: thumbSize, borderRadius: thumbSize / 2, overflow: "hidden", borderWidth: 2, borderColor: "#E9D5FF", marginBottom: 3 }}>
+              <Image source={allyImg} style={{ width: thumbSize, height: thumbSize * 1.5, top: 0 }} resizeMode="cover" />
+            </View>
+            <Text style={styles.giantLabel}>{giant.size}×{giant.size} GIANT</Text>
             <Text style={styles.giantTapHint}>탭으로 발동!</Text>
           </View>
-          {/* Corner glow */}
-          <View style={[styles.giantCornerGlow, { backgroundColor: pal.shadow }]} />
+          <View style={[styles.giantCornerGlow, { backgroundColor: "#C084FC" }]} />
         </Animated.View>
       </TouchableOpacity>
     </Animated.View>
@@ -455,12 +463,13 @@ export default function PuzzleGrid({ onAttack }: {
   const isPuzzleLockedRef = useRef(isPuzzleLocked);
   useEffect(() => { isPuzzleLockedRef.current = isPuzzleLocked; }, [isPuzzleLocked]);
 
-  // Puzzle dim during BOSS_PHASE
+  // Puzzle dim during ACTION_PHASE and BOSS_PHASE (item 7)
   const dimAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    const shouldDim = battlePhase === "BOSS_PHASE" || battlePhase === "ACTION_PHASE";
     Animated.timing(dimAnim, {
-      toValue: battlePhase === "BOSS_PHASE" ? 0.38 : 0,
-      duration: 220, useNativeDriver: true,
+      toValue: shouldDim ? 0.38 : 0,
+      duration: 180, useNativeDriver: true,
     }).start();
   }, [battlePhase]);
 
@@ -582,10 +591,9 @@ export default function PuzzleGrid({ onAttack }: {
         };
         if (cell) {
           const [r, c]  = cell;
-          const giant   = hitGiant(r, c);
           const b = gridRef.current[r]?.[c];
-          // Don't start link on obstacle2 or giant_part
-          if (!giant && b && b.kind !== "obstacle2" && b.kind !== "giant_part") {
+          // Allow start on any cell except obstacle2 (giant_part allowed for chain)
+          if (b && b.kind !== "obstacle2") {
             startLinkRef.current(r, c);
           }
         }
@@ -666,13 +674,9 @@ export default function PuzzleGrid({ onAttack }: {
                     backgroundColor: "rgba(0,0,0,0.06)",
                   }} />
                 );
-                // Giant part — render as empty placeholder (giant overlay covers it)
+                // Giant part — fully transparent (giant overlay covers this area)
                 if (cell.kind === "giant_part") return (
-                  <View key={ci} style={{
-                    width: CELL_SIZE, height: CELL_SIZE,
-                    borderRadius: BORDER_RADIUS,
-                    backgroundColor: "rgba(255,220,50,0.15)",
-                  }} />
+                  <View key={ci} style={{ width: CELL_SIZE, height: CELL_SIZE }} />
                 );
                 // Obstacle 2 — dark gray stone
                 if (cell.kind === "obstacle2") return (
@@ -721,8 +725,8 @@ export default function PuzzleGrid({ onAttack }: {
         {chainCount >= 3 && (
           <View style={styles.mergeBadge}>
             <Text style={styles.mergeText}>
-              {chainCount >= 12 ? `⭐ ${chainCount}개 → 3×3 GIANT!` :
-               chainCount >= 6  ? `✦ ${chainCount}개 → 2×2 GIANT!` :
+              {chainCount >= 9 ? `⭐ ${chainCount}개 → 3×3 GIANT!` :
+               chainCount >= 5 ? `✦ ${chainCount}개 → 2×2 GIANT!` :
                `${chainCount}개 연결!`}
             </Text>
           </View>
