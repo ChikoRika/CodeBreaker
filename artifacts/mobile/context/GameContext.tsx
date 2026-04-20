@@ -461,10 +461,12 @@ function explodeGiant(
 
 // ─── Damage formulas ──────────────────────────────────────────────────────────
 
-// Ally attack: new formula per spec
+// Ally attack: block-numbered diminishing returns formula (1/3 of old damage scale)
+// Damage = Σ(i=1..N) { levelAvg × 636 × typeM × bonus / sqrt(i) }
+// Each block numbered from 1: block 1 full value, block 2 ~ 70%, block 3 ~ 58%, etc.
 function calcAllyDamage(
   normalBlocksRemoved: NormalBlock[],
-  pathLength: number,
+  _pathLength: number,
   attackerElement: Element,
   bossElement: Element,
   bossDef: number,
@@ -472,13 +474,32 @@ function calcAllyDamage(
 ): number {
   const count = normalBlocksRemoved.length;
   if (count === 0) return 0;
-  const levelSum = normalBlocksRemoved.reduce((s, b) => s + b.level, 0);
-  const base     = levelSum * 800;
-  const chain    = 1 + pathLength * pathLength * 0.1;
   const typeM    = elementMult(attackerElement, bossElement);
-  const elemB    = 1.5 * typeM;   // 속성 일치 1.5 × 상성 배율
-  const temp     = base * chain * elemB * panelExplosionBonus;
-  return Math.max(1, Math.floor(temp) - bossDef);
+  const levelAvg = normalBlocksRemoved.reduce((s, b) => s + b.level, 0) / count;
+  // Base per-block damage coefficient (1/3 scale vs old formula)
+  const basePerBlock = levelAvg * 636 * typeM * panelExplosionBonus;
+  let total = 0;
+  for (let i = 1; i <= count; i++) {
+    total += basePerBlock / Math.sqrt(i);
+  }
+  return Math.max(1, Math.floor(total) - Math.floor(bossDef * 0.05));
+}
+
+// Fever burst damage: same diminishing formula applied to total fever blocks
+function calcFeverBurstDamage(
+  blockCount: number,
+  attackerElement: Element,
+  bossElement: Element,
+  bossDef: number,
+): number {
+  if (blockCount <= 0) return 0;
+  const typeM = elementMult(attackerElement, bossElement);
+  const basePerBlock = 636 * typeM;   // level-1 equivalent
+  let total = 0;
+  for (let i = 1; i <= blockCount; i++) {
+    total += basePerBlock / Math.sqrt(i);
+  }
+  return Math.max(1, Math.floor(total) - Math.floor(bossDef * 0.05));
 }
 
 // Boss attack on ally
@@ -571,6 +592,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const feverTimerMsRef       = useRef(0);
   const feverIntervalRef      = useRef<ReturnType<typeof setInterval> | null>(null);
   const feverPatternQueueRef  = useRef<number[]>([]);
+  const feverBlocksRef        = useRef(0);                          // blocks cleared during fever
+  const feverEndDmgRef        = useRef<() => void>(() => {});       // callback: deal fever damage
   const comboCountRef       = useRef(0);
   const floatCounter        = useRef(0);
   const eventCounter        = useRef(0);
@@ -621,12 +644,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       feverTimerMsRef.current -= 100;
       if (feverTimerMsRef.current <= 0) {
         feverTimerMsRef.current = 0;
-        stopFeverTimer();
+        clearInterval(feverIntervalRef.current!);
+        feverIntervalRef.current = null;
         isFeverRef.current    = false;
         feverGaugeRef.current = 0;
         comboCountRef.current = 0;
         setIsFever(false); setFeverGauge(0);
         setFeverSecsLeft(0); setFeverTimerPct(0); setComboCount(0);
+        // Deal accumulated fever damage at the end
+        feverEndDmgRef.current();
       } else {
         setFeverSecsLeft(Math.ceil(feverTimerMsRef.current / 1000));
         setFeverTimerPct(Math.min(1, feverTimerMsRef.current / FEVER_BASE_MS));
@@ -799,8 +825,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const doCleanup = useCallback(() => {
     syncPhase("CLEANUP_PHASE");
 
-    // Expire locked color turns
-    if (lockedTurnsLeftRef.current > 0) {
+    // Expire locked color turns (only during normal play, not fever)
+    if (!isFeverRef.current && lockedTurnsLeftRef.current > 0) {
       lockedTurnsLeftRef.current -= 1;
       if (lockedTurnsLeftRef.current === 0) {
         lockedColorsRef.current = [];
@@ -811,26 +837,28 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    // Per-ally 3-turn system: decrement turns, advance ally only when exhausted
-    const newTurns = allyTurnsLeftRef.current - 1;
-    if (newTurns <= 0) {
-      // Advance to next ally
-      const aliveCount = alliesRef.current.filter((a) => a.hp > 0).length;
-      if (aliveCount > 0) {
-        let next = (currentAllyIdxRef.current + 1) % alliesRef.current.length;
-        let tries = 0;
-        while (alliesRef.current[next]?.hp <= 0 && tries < 3) {
-          next = (next + 1) % alliesRef.current.length;
-          tries++;
+    // Per-ally 3-turn system: skip during fever (no turn consumption)
+    if (!isFeverRef.current) {
+      const newTurns = allyTurnsLeftRef.current - 1;
+      if (newTurns <= 0) {
+        // Advance to next ally
+        const aliveCount = alliesRef.current.filter((a) => a.hp > 0).length;
+        if (aliveCount > 0) {
+          let next = (currentAllyIdxRef.current + 1) % alliesRef.current.length;
+          let tries = 0;
+          while (alliesRef.current[next]?.hp <= 0 && tries < 3) {
+            next = (next + 1) % alliesRef.current.length;
+            tries++;
+          }
+          currentAllyIdxRef.current = next;
+          setCurrentAllyIdx(next);
         }
-        currentAllyIdxRef.current = next;
-        setCurrentAllyIdx(next);
+        allyTurnsLeftRef.current = 3;
+        setAllyTurnsLeft(3);
+      } else {
+        allyTurnsLeftRef.current = newTurns;
+        setAllyTurnsLeft(newTurns);
       }
-      allyTurnsLeftRef.current = 3;
-      setAllyTurnsLeft(3);
-    } else {
-      allyTurnsLeftRef.current = newTurns;
-      setAllyTurnsLeft(newTurns);
     }
 
     // Fill empty cells (gravity)
@@ -890,6 +918,43 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }, 600);
     }
   }, [executeBossSkill, doCleanup]);
+
+  // ─── Fever end burst damage ────────────────────────────────────────────────
+
+  const handleFeverEnd = useCallback(() => {
+    const totalBlocks = feverBlocksRef.current;
+    feverBlocksRef.current = 0;
+    comboCountRef.current  = 0;
+    setComboCount(0);
+
+    if (totalBlocks <= 0) {
+      // No blocks: just proceed to boss phase
+      setTimeout(() => doBossPhase(), 200);
+      return;
+    }
+
+    const curIdx  = currentAllyIdxRef.current;
+    const curAlly = alliesRef.current[curIdx];
+    const b       = bossRef.current;
+
+    if (!curAlly || curAlly.hp <= 0) {
+      setTimeout(() => doBossPhase(), 200);
+      return;
+    }
+
+    syncPhase("ACTION_PHASE");
+    const dmg = calcFeverBurstDamage(totalBlocks, curAlly.element, b.element, b.def);
+    addFloat(dmg, "blast");
+    setTimeout(() => {
+      damageBoss(dmg, curAlly.element, curIdx);
+      setTimeout(() => doBossPhase(), 600);
+    }, 350);
+  }, [damageBoss, doBossPhase, addFloat]);
+
+  // Keep feverEndDmgRef pointing to the latest handleFeverEnd
+  useEffect(() => {
+    feverEndDmgRef.current = handleFeverEnd;
+  }, [handleFeverEnd]);
 
   // ─── Stroke result processing ─────────────────────────────────────────────
 
@@ -1037,8 +1102,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         const b         = bossRef.current;
         const attackingBlocks = allNormalRemoved.filter((bl) => bl.color === color);
 
-        // Fire normal attack from cleared blocks (including when giant forms)
-        if (attackingBlocks.length > 0) {
+        // Fire normal attack from cleared blocks (skip during fever — accumulated instead)
+        if (attackingBlocks.length > 0 && !isFeverRef.current) {
           const dmg = calcAllyDamage(attackingBlocks, path.length, element, b.element, b.def, giantExplodeBonus);
           if (dmg > 0) {
             setTimeout(() => {
@@ -1081,13 +1146,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               // 파도 치유: 5000 × giant count
               setTimeout(() => healAllAllies(5000 * gCount), 400);
             } else if (curAlly2.element === "wind") {
-              // 폭풍 강타: ATK × 10, once per giant
-              for (let i = 0; i < gCount; i++) {
-                setTimeout(() => {
-                  const dmg2 = Math.max(1, Math.floor(curAlly2.atk * 10 * elementMult("wind", b2.element)) - b2.def);
-                  damageBoss(dmg2, "wind", curIdx2);
-                  addFloat(dmg2, "blast");
-                }, 400 + i * 200);
+              // 폭풍 강타: ATK × 10, once per giant (skip during fever)
+              if (!isFeverRef.current) {
+                for (let i = 0; i < gCount; i++) {
+                  setTimeout(() => {
+                    const dmg2 = Math.max(1, Math.floor(curAlly2.atk * 10 * elementMult("wind", b2.element)) - b2.def);
+                    damageBoss(dmg2, "wind", curIdx2);
+                    addFloat(dmg2, "blast");
+                  }, 400 + i * 200);
+                }
               }
             }
           }
@@ -1103,24 +1170,26 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           setAllySkillGauges([...newGauges]);
         }
       } else {
-        // No ally matching this color: current active ally fires at 50% damage (subdued)
-        const curIdx  = currentAllyIdxRef.current;
-        const curAlly = alliesRef.current[curIdx];
-        if (curAlly && curAlly.hp > 0 && normalPathCount < 5) {
-          const b2 = bossRef.current;
-          const halfBlocks = allNormalRemoved.filter((bl) => bl.color === color);
-          if (halfBlocks.length > 0) {
-            const fullDmg = calcAllyDamage(halfBlocks, path.length, curAlly.element, b2.element, b2.def, 1.0);
-            const halfDmg = Math.max(1, Math.floor(fullDmg * 0.5));
-            setTimeout(() => {
-              damageBoss(halfDmg, curAlly.element, curIdx);
-            }, 450);
+        // No ally matching this color: current active ally fires at 50% damage (skip during fever)
+        if (!isFeverRef.current) {
+          const curIdx  = currentAllyIdxRef.current;
+          const curAlly = alliesRef.current[curIdx];
+          if (curAlly && curAlly.hp > 0 && normalPathCount < 5) {
+            const b2 = bossRef.current;
+            const halfBlocks = allNormalRemoved.filter((bl) => bl.color === color);
+            if (halfBlocks.length > 0) {
+              const fullDmg = calcAllyDamage(halfBlocks, path.length, curAlly.element, b2.element, b2.def, 1.0);
+              const halfDmg = Math.max(1, Math.floor(fullDmg * 0.5));
+              setTimeout(() => {
+                damageBoss(halfDmg, curAlly.element, curIdx);
+              }, 450);
+            }
           }
         }
       }
     }
 
-    // Fever gauge — fills by actual blocks cleared; triggers at FEVER_MAX (50)
+    // Fever gauge / fever block accumulation
     if (!isFeverRef.current) {
       const feverGain = clearedPositions.length;
       const newFever  = Math.min(FEVER_MAX, feverGaugeRef.current + feverGain);
@@ -1129,17 +1198,17 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       if (newFever >= FEVER_MAX) {
         activateFever();
       }
+      // Normal play: proceed to boss phase after combat delay
+      setTimeout(() => doBossPhase(), 700);
     } else {
-      // In fever: combo count
+      // Fever: accumulate cleared blocks for burst damage (no boss phase per-stroke)
+      feverBlocksRef.current += clearedPositions.length;
       comboCountRef.current += 1;
       setComboCount(comboCountRef.current);
+      // Quickly refill grid with next pattern and return to player turn
+      setTimeout(() => doCleanup(), 400);
     }
-
-    // After action, proceed to boss phase
-    setTimeout(() => {
-      doBossPhase();
-    }, 700);
-  }, [damageBoss, healAllAllies, activateFever, doBossPhase]);
+  }, [damageBoss, healAllAllies, activateFever, doBossPhase, doCleanup]);
 
   // ─── Link mechanics ───────────────────────────────────────────────────────
 
@@ -1274,6 +1343,21 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const primaryColor = explodedGs[0]?.color ?? "red";
     setBlockBreakEvent({ id: String(Date.now()), items: allCleared.map(([r, c]) => ({ row: r, col: c, color: primaryColor })) });
 
+    // Update fever gauge or fever block accumulation from giant tap (item 5)
+    if (!isFeverRef.current) {
+      const feverGain = allCleared.length;
+      const newFever  = Math.min(FEVER_MAX, feverGaugeRef.current + feverGain);
+      feverGaugeRef.current = newFever;
+      setFeverGauge(newFever);
+      if (newFever >= FEVER_MAX) {
+        activateFever();
+      }
+    } else {
+      feverBlocksRef.current += allCleared.length;
+      comboCountRef.current  += 1;
+      setComboCount(comboCountRef.current);
+    }
+
     const curAllyIdx = currentAllyIdxRef.current;
     const curAlly    = alliesRef.current[curAllyIdx];
     const b          = bossRef.current;
@@ -1317,7 +1401,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
       setTimeout(() => doBossPhase(), 600);
     }, 400);
-  }, [damageBoss, healAllAllies, addFloat, doBossPhase]);
+  }, [damageBoss, healAllAllies, addFloat, doBossPhase, activateFever]);
 
   // ─── Ally active skill ────────────────────────────────────────────────────
 
@@ -1398,9 +1482,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     allyTurnsLeftRef.current  = 3; setAllyTurnsLeft(3);
     lockedColorsRef.current   = []; setLockedColors([]);
     lockedTurnsLeftRef.current = 0; setLockedTurnsLeft(0);
-    feverGaugeRef.current = 0; setFeverGauge(0);
-    isFeverRef.current    = false; setIsFever(false);
-    comboCountRef.current = 0; setComboCount(0);
+    feverGaugeRef.current  = 0; setFeverGauge(0);
+    isFeverRef.current     = false; setIsFever(false);
+    feverBlocksRef.current = 0;
+    comboCountRef.current  = 0; setComboCount(0);
     setScore(0);
     battlePhaseRef.current = "PLAYER_TURN"; setBattlePhase("PLAYER_TURN");
     setBossAnim("idle");

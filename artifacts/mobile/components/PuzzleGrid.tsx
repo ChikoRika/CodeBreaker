@@ -194,7 +194,16 @@ const CHAR_IMAGES_GRID = [
   require("../assets/images/shizuka.jpg"),
 ] as const;
 
-// ─── Giant block overlay — always purple, shows owning ally thumbnail ─────────
+// ─── Element → Giant block color mapping ──────────────────────────────────────
+
+const GIANT_EL_COLORS: Record<string, { bg: string; border: string; glow: string }> = {
+  fire:  { bg: "#FF4B7E", border: "#FF99BB", glow: "#FF4B7E" },
+  water: { bg: "#2BC5E8", border: "#80E4FF", glow: "#2BC5E8" },
+  wind:  { bg: "#3DCCA8", border: "#80FFD0", glow: "#3DCCA8" },
+  light: { bg: "#FFD03A", border: "#FFE88A", glow: "#FFD03A" },
+};
+
+// ─── Giant block overlay — element-colored, shows owning ally thumbnail ───────
 
 function GiantBlockOverlay({ giant, onTap }: { giant: GiantBlock; onTap: () => void }) {
   const sizeW = giant.size * CELL_SIZE + (giant.size - 1) * CELL_GAP;
@@ -217,6 +226,7 @@ function GiantBlockOverlay({ giant, onTap }: { giant: GiantBlock; onTap: () => v
   const allyIdx = ALLY_DEFS.findIndex((d) => d.id === giant.allyId);
   const allyImg = CHAR_IMAGES_GRID[allyIdx >= 0 ? allyIdx : 0];
   const thumbSize = Math.round(sizeW * 0.4);
+  const elColors = GIANT_EL_COLORS[giant.element] ?? GIANT_EL_COLORS.fire;
 
   return (
     <Animated.View
@@ -232,21 +242,23 @@ function GiantBlockOverlay({ giant, onTap }: { giant: GiantBlock; onTap: () => v
     >
       <TouchableOpacity onPress={onTap} activeOpacity={0.8} style={{ flex: 1 }}>
         <Animated.View style={[styles.giantBlock, {
-          backgroundColor: "#7C3AED",
+          backgroundColor: elColors.bg,
           borderRadius: borderR,
-          borderColor: "#C084FC",
+          borderColor: elColors.border,
           opacity: pulseAnim,
           width: sizeW, height: sizeW,
+          shadowColor: elColors.glow,
+          shadowRadius: 10, shadowOpacity: 0.6, elevation: 8,
         }]}>
           <View style={styles.giantInner}>
             {/* Ally thumbnail */}
-            <View style={{ width: thumbSize, height: thumbSize, borderRadius: thumbSize / 2, overflow: "hidden", borderWidth: 2, borderColor: "#E9D5FF", marginBottom: 3 }}>
+            <View style={{ width: thumbSize, height: thumbSize, borderRadius: thumbSize / 2, overflow: "hidden", borderWidth: 2, borderColor: "rgba(255,255,255,0.7)", marginBottom: 3 }}>
               <Image source={allyImg} style={{ width: thumbSize, height: thumbSize * 1.5, top: 0 }} resizeMode="cover" />
             </View>
             <Text style={styles.giantLabel}>{giant.size}×{giant.size} GIANT</Text>
             <Text style={styles.giantTapHint}>탭으로 발동!</Text>
           </View>
-          <View style={[styles.giantCornerGlow, { backgroundColor: "#C084FC" }]} />
+          <View style={[styles.giantCornerGlow, { backgroundColor: elColors.border }]} />
         </Animated.View>
       </TouchableOpacity>
     </Animated.View>
@@ -770,7 +782,7 @@ const styles = StyleSheet.create({
   gridCard: {
     flex: 1,
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "flex-start",
     ...(Platform.OS === "web" ? { cursor: "crosshair", userSelect: "none", touchAction: "none" } as any : {}),
   },
   gridInner: {
@@ -940,6 +952,8 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     overflow: "hidden",
     position: "relative",
+    borderWidth: 1,
+    borderColor: "#C8D0E8",
   },
   gaugeFill: {
     height: "100%",

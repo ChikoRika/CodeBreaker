@@ -247,7 +247,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   battleSection: { flex: 5, minHeight: 240, maxHeight: 340, position: "relative" },
   thinDivider: { height: 1, backgroundColor: "#000000" },
-  allyPuzzleWrap: { flex: 5, position: "relative", overflow: "hidden" },
+  allyPuzzleWrap: { flex: 6, position: "relative", overflow: "hidden" },
   divider: { height: 2, marginHorizontal: 10 },
   puzzleSection: { flex: 1 },
   endOverlay: {

@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { getMasterVolume, setMasterVolume } from "@/utils/SoundManager";
 import { setBGMVolume } from "@/utils/AudioManager";
-import Svg, { Circle, G, Line, Polygon, Rect } from "react-native-svg";
+import Svg, { Circle, G, Line, Path, Polygon, Rect } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PixelBoss from "@/components/PixelBoss";
 import { useGame, GRAK_SKILLS } from "@/context/GameContext";
@@ -181,6 +181,73 @@ function BossSkillOverlay() {
   );
 }
 
+// ─── Pixel-art traffic light ──────────────────────────────────────────────────
+
+function PixelTrafficLight({ lightsOn, isEnraged }: { lightsOn: number; isEnraged: boolean }) {
+  const flickerAnim = useRef(new Animated.Value(1)).current;
+  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    if (lightsOn >= 3) {
+      loopRef.current?.stop();
+      loopRef.current = Animated.loop(Animated.sequence([
+        Animated.timing(flickerAnim, { toValue: 0.35, duration: 140, useNativeDriver: true }),
+        Animated.timing(flickerAnim, { toValue: 1,    duration: 140, useNativeDriver: true }),
+      ]));
+      loopRef.current.start();
+    } else {
+      loopRef.current?.stop();
+      flickerAnim.setValue(1);
+    }
+    return () => loopRef.current?.stop();
+  }, [lightsOn]);
+
+  // Light definitions: left=green, mid=orange, right=red
+  const LIGHTS = [
+    { off: "#1A3D1A", on: "#22FF44", glow: "#00FF22", threshold: 1 },
+    { off: "#3D2A00", on: "#FFAA00", glow: "#FF8800", threshold: 2 },
+    { off: "#3D0A0A", on: "#FF2222", glow: "#FF0000", threshold: 3 },
+  ];
+  const W = 72, H = 26;
+  const R = 7; // light radius
+  const xs = [14, 36, 58];
+  const cy = H / 2;
+
+  const svgContent = (
+    <Svg width={W} height={H}>
+      {/* Housing */}
+      <Rect x={1} y={1} width={W-2} height={H-2} rx={4} fill="#111111" />
+      <Rect x={2} y={2} width={W-4} height={H-4} rx={3} fill="#1A1A1A" />
+      {/* Pixel-art border highlight */}
+      <Rect x={1} y={1} width={W-2} height={2} fill="#333333" />
+      <Rect x={1} y={1} width={2} height={H-2} fill="#333333" />
+      {/* Lights */}
+      {LIGHTS.map((light, i) => {
+        const lit = lightsOn >= light.threshold;
+        return (
+          <G key={i}>
+            {/* Glow ring */}
+            {lit && <Circle cx={xs[i]} cy={cy} r={R+3} fill={light.glow} opacity={0.25} />}
+            {/* Main bulb */}
+            <Rect x={xs[i]-R} y={cy-R} width={R*2} height={R*2} rx={R*0.4}
+              fill={lit ? light.on : light.off} />
+            {/* Highlight pixel */}
+            {lit && <Rect x={xs[i]-R+2} y={cy-R+2} width={3} height={3} rx={1} fill="rgba(255,255,255,0.55)" />}
+            {/* Pixel-art dark edge */}
+            <Rect x={xs[i]-R} y={cy+R-2} width={R*2} height={2} rx={0}
+              fill={lit ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.2)"} />
+          </G>
+        );
+      })}
+    </Svg>
+  );
+
+  if (lightsOn >= 3) {
+    return <Animated.View style={{ opacity: flickerAnim }}>{svgContent}</Animated.View>;
+  }
+  return <View>{svgContent}</View>;
+}
+
 // ─── Boss Count Display (replaces Rage bar) ───────────────────────────────────
 
 function BossCountDisplay() {
@@ -188,43 +255,17 @@ function BossCountDisplay() {
   const { count, maxCount, isEnraged, skillIndex } = boss;
   const nextSkill = GRAK_SKILLS[skillIndex];
 
-  const enrageAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (isEnraged) {
-      const loop = Animated.loop(Animated.sequence([
-        Animated.timing(enrageAnim, { toValue: 1,   duration: 400, useNativeDriver: true }),
-        Animated.timing(enrageAnim, { toValue: 0.3, duration: 400, useNativeDriver: true }),
-      ]));
-      loop.start();
-      return () => loop.stop();
-    }
-    enrageAnim.setValue(0);
-  }, [isEnraged]);
+  // lightsOn: 0=all off, 1=green, 2=green+orange, 3=all
+  const lightsOn = maxCount - count;
 
   return (
     <View style={styles.countRow}>
-      {/* Count circles */}
+      {/* Pixel-art traffic light */}
       <View style={styles.countLeft}>
         <Text style={[styles.countLabel, isEnraged && { color: "#FF2222" }]}>
           {isEnraged ? "💢 광폭화" : "⏱ 카운트"}
         </Text>
-        <View style={styles.countDots}>
-          {Array.from({ length: maxCount }, (_, i) => {
-            const filled = i < count;
-            return (
-              <Animated.View
-                key={i}
-                style={[
-                  styles.countDot,
-                  filled
-                    ? { backgroundColor: isEnraged ? "#FF2222" : "#EF4444" }
-                    : { backgroundColor: "#DDDDDD" },
-                  isEnraged && filled && { opacity: enrageAnim },
-                ]}
-              />
-            );
-          })}
-        </View>
+        <PixelTrafficLight lightsOn={lightsOn} isEnraged={isEnraged} />
         <Text style={styles.countNum}>{count} / {maxCount}</Text>
       </View>
 
@@ -232,7 +273,7 @@ function BossCountDisplay() {
       <View style={styles.skillPreview}>
         <Text style={styles.skillPreviewLabel}>다음 스킬</Text>
         <Text style={styles.skillPreviewName} numberOfLines={1}>{nextSkill.name}</Text>
-        <Text style={styles.skillPreviewDesc} numberOfLines={2}>{nextSkill.desc}</Text>
+        <Text style={styles.skillPreviewDesc} numberOfLines={3}>{nextSkill.desc}</Text>
       </View>
     </View>
   );
@@ -619,8 +660,8 @@ const styles = StyleSheet.create({
   bossHpRow:    { width: "92%", flexDirection: "row", alignItems: "center", gap: 8 },
   bossHpLabel:  { fontSize: 10, fontWeight: "800", color: "#DC2626", letterSpacing: 0.5, width: 52 },
   infoRow:      { width: "92%", alignItems: "flex-end" },
-  infoBtn:      { backgroundColor: "#EEF4FF", borderWidth: 1, borderColor: "#BBCEFF", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
-  infoBtnText:  { fontSize: 10, fontWeight: "700", color: "#3344AA" },
+  infoBtn:      { backgroundColor: "#5C3AED", borderWidth: 1.5, borderColor: "#9966FF", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
+  infoBtnText:  { fontSize: 10, fontWeight: "900", color: "#FFFFFF" },
   hpBarWrap:    { flex: 1, overflow: "hidden", position: "relative", justifyContent: "center" },
   hpBarFill:    { position: "absolute", left: 0, top: 0, bottom: 0 },
   hpBarText:    { position: "absolute", right: 6, fontSize: 8, color: "#555577", fontWeight: "700" },
@@ -663,7 +704,7 @@ const styles = StyleSheet.create({
   skillPreview: { flex: 1, backgroundColor: "#FFF5F5", borderRadius: 10, padding: 7, borderWidth: 1, borderColor: "#FFCCCC" },
   skillPreviewLabel: { fontSize: 8, color: "#999", fontWeight: "700", marginBottom: 1 },
   skillPreviewName:  { fontSize: 11, fontWeight: "900", color: "#DC2626", marginBottom: 1 },
-  skillPreviewDesc:  { fontSize: 9,  color: "#554444", lineHeight: 12 },
+  skillPreviewDesc:  { fontSize: 11, color: "#443333", lineHeight: 15 },
 
   // Boss info modal
   modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: 20 },

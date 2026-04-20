@@ -325,6 +325,13 @@ function Portrait({
   const hpColor    = hpPct > 0.5 ? "#22C55E" : hpPct > 0.25 ? "#F59E0B" : "#EF4444";
   const skillReady = skillGauge >= 100;
   const isActive   = allyDef.skillType === "active";
+  const vGaugeAnim = useRef(new Animated.Value(skillGauge / 100)).current;
+
+  useEffect(() => {
+    Animated.timing(vGaugeAnim, {
+      toValue: skillGauge / 100, duration: 400, useNativeDriver: false,
+    }).start();
+  }, [skillGauge]);
 
   return (
     <View style={styles.portraitGroup}>
@@ -415,6 +422,24 @@ function Portrait({
           </Animated.View>
         </TouchableOpacity>
       </Animated.View>
+
+      {/* Vertical skill gauge bar — right of portrait */}
+      {isActive && (
+        <View style={[styles.vGaugeTrack, {
+          borderColor: allyDef.borderColor + "88",
+          height: PORTRAIT_H,
+        }]}>
+          <Animated.View style={[styles.vGaugeFill, {
+            backgroundColor: skillReady ? "#FFD700" : allyDef.borderColor,
+            height: vGaugeAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
+          }]} />
+          {skillReady && (
+            <View style={styles.vGaugeReadyDot}>
+              <Text style={{ fontSize: 7, color: "#7C2D12", fontWeight: "900" }}>!</Text>
+            </View>
+          )}
+        </View>
+      )}
 
       <SkillInfoModal
         visible={showSkill}
@@ -576,6 +601,26 @@ const styles = StyleSheet.create({
   skillReadyIcon: {
     fontSize: 11, fontWeight: "900", color: "#7C2D12",
     lineHeight: 14,
+  },
+  vGaugeTrack: {
+    width: 7,
+    borderWidth: 1,
+    borderRadius: 4,
+    backgroundColor: "rgba(0,0,0,0.12)",
+    overflow: "hidden",
+    justifyContent: "flex-end",
+    position: "relative",
+    marginLeft: 2,
+    alignSelf: "center",
+  },
+  vGaugeFill: {
+    width: "100%",
+    borderRadius: 3,
+  },
+  vGaugeReadyDot: {
+    position: "absolute",
+    top: 2, left: 0, right: 0,
+    alignItems: "center",
   },
   turnsLeftChip: {
     position: "absolute",

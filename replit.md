@@ -54,17 +54,19 @@ Home → Dungeon List → Dungeon Move (tile board) → Battle
   - 보스 카운트 시스템: 플레이어 1턴 → count-1; count=0 → GRAK_SKILLS[skillIndex] 발동 → reset/cycle
   - GRAK_SKILLS 3스킬: 낙석주의(방해블록2개생성)/대지의울림(전체1500dmg)/속성잠금(red잠금2턴)
   - 광폭화: HP≤30% → maxCount 2로 감소, isEnraged=true, 빨간 이펙트
-  - 데미지: base=Σlevel×800, chain=1+n²×0.1, elemBonus=1.5×typeMult, MAX(1, total-def)
+  - 데미지: Σ(i=1..N){ levelAvg×636×typeM×bonus / sqrt(i) } - bossDef×0.05 (감소 수익 공식, 1/3 스케일)
+  - 피버 버스트: Σ(i=1..N){ 636×typeM / sqrt(i) } 피버 종료 시 누적 블록으로 일괄 적용
+  - 피버 중: 개별 스트로크 데미지 0, 블록 feverBlocksRef에 누적; 피버 종료 후 일괄 데미지
   - 보스공격: MAX(atk×0.1, atk-allyDef) 랜덤 아군에게
-  - Giant formation: chain≥6→2×2, chain≥12→3×3; 탭으로 폭발
+  - Giant formation: chain≥6→2×2, chain≥12→3×3; 탭으로 폭발, 거대블록 색상=생성 아군의 원소색
   - 속성잠금: lockedColors 배열; 잠긴 색상 블록은 연결 불가
   - 1턴=1한붓그리기; STROKES_PER_TURN 제거
   - useAllySkill(allyIdx) — 단일 파라미터 (allyIdx만)
   - GRID_COLS=6, GRID_ROWS=5; FEVER_MAX=100
 - **Components**:
-  - `BattleArea.tsx` — 보스 HP바, 카운트 디스플레이(빨간 원 3개), 다음스킬 예고, 광폭화 붉은 깜빡임, 적군 정보 모달(3스킬 순환표)
-  - `PuzzleGrid.tsx` — 5색 블록 렌더링, obstacle1(보스썸네일+HP수), obstacle2(어두운 돌), GiantBlockOverlay(항상 보라색+아군 썸네일), giant_part 투명 셀, 속성잠금 쇠사슬 오버레이, BOSS/ACTION 페이즈 dim
-  - `AllyStrip.tsx` — 3속성(fire/water/wind), 액티브 ally만 WaterFill 게이지, 패시브 ally는 "패시브" 배지, 거대블록 스킬 아이콘(⭐), "남은 턴 N" 텍스트(현재 아군 위), 1스킬모달(일반+거대 2행)
+  - `BattleArea.tsx` — 보스 HP바, 픽셀아트 신호등(3구, 카운트별 초록→주황→빨강), 다음스킬 예고(fontSize 11/lineHeight 15), 광폭화 붉은 깜빡임, 적군 정보 버튼(보라색 #5C3AED), 모달(3스킬 순환표)
+  - `PuzzleGrid.tsx` — 5색 블록 렌더링, obstacle1(보스썸네일+HP수), obstacle2(어두운 돌), GiantBlockOverlay(원소색상별: fire=#FF4B7E/water=#2BC5E8/wind=#3DCCA8/light=#FFD03A), giant_part 투명 셀, 속성잠금, BOSS/ACTION 페이즈 dim, FeverGauge 항상-테두리
+  - `AllyStrip.tsx` — 3속성(fire/water/wind), 액티브 ally만 WaterFill 게이지, 오른쪽 세로 스킬게이지 바(7px, 아래서위로, 100%=황금색), 거대블록 스킬 아이콘(⭐), "남은 턴 N" 텍스트, 1스킬모달
   - `PixelBoss.tsx` — 8 pixel-art boss 변형 (bossType=0 고정으로 그락)
   - `AttackEffect.tsx` — 아군→보스 투사체 애니메이션
   - `FeverEffect.tsx` — 전체화면 피버 오버레이
