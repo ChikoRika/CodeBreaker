@@ -24,12 +24,15 @@ function ac(): AudioContext | null {
     const AC = (window as any).AudioContext ?? (window as any).webkitAudioContext;
     if (!AC) return null;
     if (!_ctx || _ctx.state === "closed") {
-      _ctx = new AC();
-      _masterGain = _ctx.createGain();
-      _masterGain.gain.value = _masterVolume;
-      _masterGain.connect(_ctx.destination);
+      const next = new AC();
+      _ctx = next;
+      const gain = next.createGain();
+      gain.gain.value = _masterVolume;
+      gain.connect(next.destination);
+      _masterGain = gain;
     }
-    if (_ctx.state === "suspended") _ctx.resume().catch(() => {});
+    const c = _ctx;
+    if (c && c.state === "suspended") c.resume().catch(() => {});
     return _ctx;
   } catch { return null; }
 }

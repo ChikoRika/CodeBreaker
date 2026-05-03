@@ -15,8 +15,9 @@ import { getMasterVolume, setMasterVolume } from "@/utils/SoundManager";
 import { setBGMVolume } from "@/utils/AudioManager";
 import Svg, { Circle, G, Line, Path, Polygon, Rect } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLocalSearchParams } from "expo-router";
 import PixelBoss from "@/components/PixelBoss";
-import { useGame, GRAK_SKILLS } from "@/context/GameContext";
+import { useGame } from "@/context/GameContext";
 
 const { width: W } = Dimensions.get("window");
 
@@ -45,7 +46,7 @@ function NeonGeoBg({ w, h }: { w: number; h: number }) {
     { x1: w*0.5, y1: 0,        x2: 0,         y2: h*0.5, color: "#7700FF", op: 0.22, sw: 0.8 },
   ];
 
-  const dots: JSX.Element[] = [];
+  const dots: React.ReactElement[] = [];
   for (let r = 0; r <= rows; r++) {
     for (let c = 0; c <= cols; c++) {
       const cx = c * STEP, cy = r * STEP;
@@ -125,7 +126,7 @@ function AnimatedHpBar({
 // ─── Boss Skill Overlay (full battle area flicker + skill name) ───────────────
 
 function BossSkillOverlay() {
-  const { bossSkillEffect } = useGame();
+  const { bossSkillEffect, bossSkills } = useGame();
   const bgAnim    = useRef(new Animated.Value(0)).current;
   const textAnim  = useRef(new Animated.Value(0)).current;
   const [label, setLabel] = useState("");
@@ -135,7 +136,7 @@ function BossSkillOverlay() {
   useEffect(() => {
     if (bossSkillEffect !== "none" && bossSkillEffect !== prevEffect.current) {
       prevEffect.current = bossSkillEffect;
-      const skill = GRAK_SKILLS.find((sk) => sk.animHint === bossSkillEffect);
+      const skill = bossSkills.find((sk) => sk.animHint === bossSkillEffect);
       if (skill) setLabel(skill.name);
       loopRef.current?.stop();
       textAnim.setValue(0);
@@ -255,9 +256,9 @@ function PixelTrafficLight({ lightsOn, isEnraged, allRedBlink }: {
 // ─── Boss Count Display (replaces Rage bar) ───────────────────────────────────
 
 function BossCountDisplay() {
-  const { boss, bossCountFull } = useGame();
+  const { boss, bossCountFull, bossSkills } = useGame();
   const { count, maxCount, isEnraged, skillIndex } = boss;
-  const nextSkill = GRAK_SKILLS[skillIndex];
+  const nextSkill = bossSkills[skillIndex] ?? { name: "스킬", desc: "-", animHint: "none" };
 
   // lightsOn: 0=all off, 1=green, 2=green+orange, 3=all
   const lightsOn = maxCount - count;
@@ -441,14 +442,14 @@ const mStyles = StyleSheet.create({
 // ─── Boss info modal ──────────────────────────────────────────────────────────
 
 function BossInfoModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { boss } = useGame();
+  const { boss, bossSkills } = useGame();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalCard}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>👾 대지진의 거인, 그락</Text>
+            <Text style={styles.modalTitle}>👾 {boss.name}</Text>
             <TouchableOpacity onPress={onClose} style={styles.modalCloseBtn}>
               <Text style={styles.modalCloseTxt}>✕</Text>
             </TouchableOpacity>
@@ -479,7 +480,7 @@ function BossInfoModal({ visible, onClose }: { visible: boolean; onClose: () => 
 
           <View style={styles.skillSection}>
             <Text style={styles.skillHeader}>🗡️ 스킬 순환 (카운트 0마다)</Text>
-            {GRAK_SKILLS.map((sk, i) => (
+            {bossSkills.map((sk, i) => (
               <View key={i} style={[styles.skillItem, i === boss.skillIndex && styles.skillItemActive]}>
                 <View style={styles.skillItemHeader}>
                   <Text style={styles.skillOrder}>{i + 1}회차</Text>
@@ -509,6 +510,8 @@ function BossInfoModal({ visible, onClose }: { visible: boolean; onClose: () => 
 
 export default function BattleArea() {
   const insets = useSafeAreaInsets();
+  const { tileType } = useLocalSearchParams<{ tileType?: string }>();
+  const isBossBattleTile = tileType === "boss";
   const { boss, bossAnim, score, combatHits, attackEvents, battleLog, bossSkillEffect } = useGame();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const [bgSize, setBgSize] = useState({ w: W, h: 220 });
@@ -603,7 +606,9 @@ export default function BattleArea() {
         {/* HP bar */}
         <View style={styles.bossHpRow}>
           <Text style={[styles.bossHpLabel, boss.isEnraged && { color: "#FF2222" }]}>
-            {boss.isEnraged ? "💢 BOSS" : "⚔️ BOSS"}
+            {isBossBattleTile
+              ? (boss.isEnraged ? "💢 BOSS" : "⚔️ BOSS")
+              : (boss.isEnraged ? "💢 ENEMY" : "⚔️ ENEMY")}
           </Text>
           <AnimatedHpBar
             current={boss.hp}

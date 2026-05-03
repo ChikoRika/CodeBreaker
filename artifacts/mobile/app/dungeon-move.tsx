@@ -20,6 +20,9 @@ import { GameErrorFallback } from "@/components/GameErrorFallback";
 
 const { width: SW, height: SH } = Dimensions.get("window");
 
+/** 테스트: 던전 맵의 전투 관련 타일을 모두 일반 전투(⚔️)로 둡니다. 출시 전 `false`로 되돌리세요. */
+const TEST_ALL_BATTLE_TILES = true;
+
 // ─── Tile types ───────────────────────────────────────────────────────────────
 
 type TileType = "start" | "normal" | "battle" | "boss" | "trap" | "heal";
@@ -145,6 +148,7 @@ function generateDungeonMap(seed: number, difficulty: number = 1): TileInfo[] {
 
   const makeTileType = (isFirst: boolean, isLast: boolean): TileType => {
     if (isFirst) return "start";
+    if (TEST_ALL_BATTLE_TILES) return "battle";
     if (isLast) return "boss";
     const roll = rand();
     if (roll < 0.22) return "battle";
@@ -261,7 +265,9 @@ function generateDungeonMap(seed: number, difficulty: number = 1): TileInfo[] {
     for (let i = 0; i < branchCells.length; i++) {
       const [br, bc] = branchCells[i];
       const roll = rand();
-      const type: TileType = roll < 0.35 ? "battle" : roll < 0.55 ? "trap" : roll < 0.70 ? "heal" : "normal";
+      const type: TileType = TEST_ALL_BATTLE_TILES
+        ? "battle"
+        : roll < 0.35 ? "battle" : roll < 0.55 ? "trap" : roll < 0.70 ? "heal" : "normal";
       const id = nextId++;
       posToId.set(posKey(br, bc), id);
       tiles.push({
@@ -947,7 +953,7 @@ function DungeonMoveScreenInner() {
 
 export default function DungeonMoveScreen() {
   return (
-    <ErrorBoundary fallback={<GameErrorFallback />}>
+    <ErrorBoundary FallbackComponent={GameErrorFallback}>
       <DungeonMoveScreenInner />
     </ErrorBoundary>
   );

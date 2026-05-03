@@ -1,273 +1,84 @@
-import React, { useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  Dimensions,
-  Image,
-  Modal,
-  PanResponder,
-  Platform,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { router } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getMasterVolume, setMasterVolume } from "@/utils/SoundManager";
-import { playHomeBGM, setBGMVolume, getBGMVolume } from "@/utils/AudioManager";
+// app/(tabs)/index.tsx
+import React from "react";
+import { SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useRouter } from "expo-router";
+import { useGame } from "../../context/GameContext";
 
-const { width: W, height: H } = Dimensions.get("window");
-const LOGO_IMAGE = require("@/assets/images/home_logo.png");
-
-const NAV_ITEMS = [
-  { label: "연구",  icon: "🔬" },
-  { label: "도감",  icon: "📖" },
-  { label: "소환",  icon: "⭐" },
-  { label: "탐색",  icon: "🗺️" },
-  { label: "전투",  icon: "⚔️", active: true },
-];
-
-// ─── Volume slider ────────────────────────────────────────────────────────────
-
-const SLIDER_W = 210;
-
-function VolumeSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const responder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder:  () => true,
-      onPanResponderGrant: (e) => {
-        const v = Math.max(0, Math.min(1, e.nativeEvent.locationX / SLIDER_W));
-        onChange(v);
-      },
-      onPanResponderMove: (e) => {
-        const v = Math.max(0, Math.min(1, e.nativeEvent.locationX / SLIDER_W));
-        onChange(v);
-      },
-    })
-  ).current;
-
-  const fillW = Math.round(value * SLIDER_W);
+export default function MainHomeScreen() {
+  const router = useRouter();
+  const { boss, allies, score, crystals, addCrystals } = useGame();
+  const aliveCount = allies.filter((a) => a.hp > 0).length;
 
   return (
-    <View style={sliderStyles.row}>
-      <Text style={sliderStyles.icon}>🔈</Text>
-      <View {...responder.panHandlers} style={[sliderStyles.track, { width: SLIDER_W }]}>
-        <View style={[sliderStyles.fill, { width: fillW }]} />
-        <View style={[sliderStyles.thumb, { left: Math.max(0, fillW - 12) }]} />
-      </View>
-      <Text style={sliderStyles.icon}>🔊</Text>
-      <Text style={sliderStyles.pct}>{Math.round(value * 100)}%</Text>
-    </View>
-  );
-}
-
-const sliderStyles = StyleSheet.create({
-  row:   { flexDirection: "row", alignItems: "center", gap: 10 },
-  track: { height: 8, backgroundColor: "#E0E0EE", borderRadius: 4, position: "relative", justifyContent: "center" },
-  fill:  { position: "absolute", left: 0, top: 0, bottom: 0, backgroundColor: "#7C3AED", borderRadius: 4 },
-  thumb: { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFFFFF", borderWidth: 2, borderColor: "#7C3AED", top: -8, shadowColor: "#7C3AED", shadowRadius: 4, shadowOpacity: 0.4, elevation: 4 },
-  icon:  { fontSize: 16 },
-  pct:   { fontSize: 12, fontWeight: "700", color: "#445566", width: 34 },
-});
-
-// ─── Menu modal ───────────────────────────────────────────────────────────────
-
-function MenuModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const [vol, setVol] = useState(getMasterVolume());
-
-  const handleVolume = (v: number) => {
-    setVol(v);
-    setMasterVolume(v);
-    setBGMVolume(v);
-  };
-
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={menuStyles.overlay} activeOpacity={1} onPress={onClose}>
-        <TouchableOpacity activeOpacity={1} style={menuStyles.card} onPress={() => {}}>
-          <View style={menuStyles.header}>
-            <Text style={menuStyles.title}>⚙️ 메뉴</Text>
-            <TouchableOpacity onPress={onClose} style={menuStyles.closeBtn}>
-              <Text style={menuStyles.closeTxt}>✕</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={menuStyles.divider} />
-          <View style={menuStyles.section}>
-            <Text style={menuStyles.sectionTitle}>🔊 사운드 설정</Text>
-            <Text style={menuStyles.sectionLabel}>전체 볼륨</Text>
-            <VolumeSlider value={vol} onChange={handleVolume} />
-          </View>
-        </TouchableOpacity>
-      </TouchableOpacity>
-    </Modal>
-  );
-}
-
-const menuStyles = StyleSheet.create({
-  overlay:  { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center", padding: 24 },
-  card:     { width: "100%", maxWidth: 340, backgroundColor: "#FFFFFF", borderRadius: 20, padding: 22, elevation: 10 },
-  header:   { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  title:    { fontSize: 18, fontWeight: "900", color: "#1A1A3E" },
-  closeBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#F0F0F8", alignItems: "center", justifyContent: "center" },
-  closeTxt: { fontSize: 14, color: "#555", fontWeight: "700" },
-  divider:  { height: 1, backgroundColor: "#EEEEEE", marginVertical: 14 },
-  section:  { gap: 10 },
-  sectionTitle: { fontSize: 14, fontWeight: "800", color: "#1A1A3E" },
-  sectionLabel: { fontSize: 12, color: "#7788AA", fontWeight: "600" },
-});
-
-// ─── Animated button ──────────────────────────────────────────────────────────
-
-function NavButton({ icon, label, active, onPress }: {
-  icon: string; label: string; active?: boolean; onPress?: () => void;
-}) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const onPressIn  = () => Animated.spring(scale, { toValue: 0.92, speed: 30, bounciness: 4, useNativeDriver: true }).start();
-  const onPressOut = () => Animated.spring(scale, { toValue: 1,    speed: 30, bounciness: 4, useNativeDriver: true }).start();
-
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      onPressIn={onPressIn}
-      onPressOut={onPressOut}
-      activeOpacity={0.85}
-      style={{ flex: 1 }}
-    >
-      <Animated.View style={[navStyles.btn, active && navStyles.btnActive, { transform: [{ scale }] }]}>
-        <Text style={navStyles.btnIcon}>{icon}</Text>
-        <Text style={[navStyles.btnLabel, active && navStyles.btnLabelActive]}>{label}</Text>
-      </Animated.View>
-    </TouchableOpacity>
-  );
-}
-
-const navStyles = StyleSheet.create({
-  btn: {
-    alignItems: "center", paddingVertical: 12, borderRadius: 14,
-    backgroundColor: "#F4F6FF", gap: 4,
-    borderWidth: 1.5, borderColor: "#DDE2FF",
-  },
-  btnActive: { backgroundColor: "#6C3AED", borderColor: "#6C3AED" },
-  btnIcon: { fontSize: 22 },
-  btnLabel: { fontSize: 11, fontWeight: "700", color: "#445577", letterSpacing: 0.3 },
-  btnLabelActive: { color: "#FFFFFF" },
-});
-
-// ─── Home screen ──────────────────────────────────────────────────────────────
-
-export default function HomeScreen() {
-  const insets = useSafeAreaInsets();
-  const [showMenu, setShowMenu] = useState(false);
-  const topPad = Platform.OS === "web" ? 44 : insets.top;
-  const botPad = Platform.OS === "web" ? 20 : insets.bottom;
-
-  // Animate logo in
-  const logoScale = useRef(new Animated.Value(0.7)).current;
-  const logoOp    = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.parallel([
-      Animated.spring(logoScale, { toValue: 1, speed: 8, bounciness: 6, useNativeDriver: true }),
-      Animated.timing(logoOp, { toValue: 1, duration: 700, useNativeDriver: true }),
-    ]).start();
-    playHomeBGM();
-  }, []);
-
-  return (
-    <View style={[styles.container, { paddingTop: topPad }]}>
-
-      {/* Top-right buttons */}
-      <View style={styles.topRight}>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => setShowMenu(true)} activeOpacity={0.8}>
-          <Text style={styles.iconBtnText}>☰</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.8}>
-          <Text style={styles.iconBtnText}>🎒</Text>
-        </TouchableOpacity>
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.title}>CODE BREAKER</Text>
+        <Text style={styles.subtitle}>HOME</Text>
       </View>
 
-      {/* Center logo image */}
-      <View style={styles.centerArea}>
-        <Animated.View style={{ transform: [{ scale: logoScale }], opacity: logoOp, width: "100%" }}>
-          <Image
-            source={LOGO_IMAGE}
-            style={styles.logoImage}
-            resizeMode="contain"
-          />
-        </Animated.View>
-      </View>
-
-      {/* Bottom content area */}
-      <View style={[styles.contentArea, { paddingBottom: botPad + 12 }]}>
-        {/* Wave decoration */}
-        <View style={styles.waveBar} />
-        <Text style={styles.contentTitle}>콘텐츠</Text>
-        <View style={styles.navRow}>
-          {NAV_ITEMS.map((item) => {
-            let onPress: (() => void) | undefined;
-            if (item.label === "전투") onPress = () => router.push("/dungeons");
-            if (item.label === "도감") onPress = () => router.push("/codex" as any);
-            return (
-              <NavButton
-                key={item.label}
-                icon={item.icon}
-                label={item.label}
-                active={!!onPress}
-                onPress={onPress}
-              />
-            );
-          })}
+      <View style={styles.statsCard}>
+        <View style={styles.crystalRow}>
+          <Text style={styles.crystalText}>💎 크리스탈: {crystals.toLocaleString()}</Text>
+          <TouchableOpacity
+            style={styles.cheatButton}
+            onPress={() => addCrystals(1000)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.cheatButtonText}>+1000</Text>
+          </TouchableOpacity>
         </View>
+        <Text style={styles.statsText}>파티 생존: {aliveCount}/{allies.length}</Text>
+        <Text style={styles.statsText}>
+          보스 체력: {boss.hp.toLocaleString()} / {boss.maxHp.toLocaleString()}
+        </Text>
+        <Text style={styles.statsText}>현재 점수: {score.toLocaleString()}</Text>
       </View>
 
-      <MenuModal visible={showMenu} onClose={() => setShowMenu(false)} />
-    </View>
+      <View style={styles.menuContainer}>
+        <TouchableOpacity style={styles.button} onPress={() => router.push("/battle-ready")}>
+          <Text style={styles.buttonText}>던전 입장</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.button, styles.codexButton]} onPress={() => router.push("/codex")}>
+          <Text style={styles.buttonText}>캐릭터 도감</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.button, styles.summonButton]} onPress={() => router.push("/summon")}>
+          <Text style={styles.buttonText}>소환</Text>
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#FFFFFF" },
-  topRight: {
-    position: "absolute",
-    top: Platform.OS === "web" ? 48 : 52,
-    right: 16,
-    gap: 8,
-    zIndex: 10,
+  container: { flex: 1, backgroundColor: "#141827", padding: 20 },
+  header: { alignItems: "center", marginVertical: 30 },
+  title: { fontSize: 32, fontWeight: "bold", color: "#fff", letterSpacing: 2 },
+  subtitle: { fontSize: 14, color: "#9CA3AF", marginTop: 5 },
+  statsCard: {
+    backgroundColor: "#21293C",
+    padding: 16,
+    borderRadius: 15,
+    marginBottom: 24,
+    gap: 6,
   },
-  iconBtn: {
-    width: 42, height: 42,
-    backgroundColor: "rgba(255,255,255,0.95)",
-    borderRadius: 12,
-    alignItems: "center", justifyContent: "center",
-    borderWidth: 1.5, borderColor: "rgba(0,0,0,0.10)",
-    shadowColor: "#000", shadowRadius: 6, shadowOpacity: 0.12, elevation: 4,
+  crystalRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 },
+  crystalText: { color: "#FDE68A", fontSize: 18, fontWeight: "900" },
+  cheatButton: {
+    backgroundColor: "#10B981",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
-  iconBtnText: { fontSize: 20 },
-  centerArea: {
-    flex: 1,
+  cheatButtonText: { color: "#fff", fontSize: 12, fontWeight: "900" },
+  statsText: { color: "#E5E7EB", fontSize: 15 },
+  menuContainer: { gap: 15 },
+  button: {
+    backgroundColor: "#2563EB",
+    padding: 18,
+    borderRadius: 10,
     alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 16,
   },
-  logoImage: {
-    width: "100%",
-    aspectRatio: 16 / 9,
-  },
-  contentArea: {
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    paddingTop: 10, paddingHorizontal: 14, paddingBottom: 24, gap: 10,
-    borderTopWidth: 1, borderTopColor: "#EEEEF5",
-    shadowColor: "#000", shadowRadius: 8, shadowOpacity: 0.06, elevation: 4,
-  },
-  waveBar: {
-    width: 40, height: 4, borderRadius: 2,
-    backgroundColor: "#CCD0E8",
-    alignSelf: "center", marginBottom: 2,
-  },
-  contentTitle: {
-    fontSize: 12, fontWeight: "700", color: "#889AAA",
-    letterSpacing: 1, textAlign: "center",
-  },
-  navRow: { flexDirection: "row", gap: 8 },
+  codexButton: { backgroundColor: "#6D28D9" },
+  summonButton: { backgroundColor: "#EA580C" },
+  buttonText: { color: "#fff", fontSize: 18, fontWeight: "bold" },
 });

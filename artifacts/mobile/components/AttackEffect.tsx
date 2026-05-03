@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, Dimensions, StyleSheet, Text, View } from "react-native";
-import { AttackEvent, Element, ALLY_DEFS } from "@/context/GameContext";
+import { AttackEvent, Element } from "@/context/GameContext";
 
 const { width: W, height: H } = Dimensions.get("window");
 
@@ -8,7 +8,6 @@ const { width: W, height: H } = Dimensions.get("window");
 const ELEMENT_FX: Record<Element, { emoji: string; color: string; trail: string }> = {
   fire:  { emoji: "🔥", color: "#F97316", trail: "#FED7AA" },
   water: { emoji: "💧", color: "#3B82F6", trail: "#BFDBFE" },
-  heal:  { emoji: "💚", color: "#22C55E", trail: "#BBF7D0" },
   light: { emoji: "⚡", color: "#EAB308", trail: "#FEF9C3" },
   wind:  { emoji: "🌀", color: "#10B981", trail: "#D1FAE5" },
 };
@@ -25,8 +24,7 @@ const ALLY_Y = H * 0.42;
 
 function Projectile({ event, index }: { event: AttackEvent; index: number }) {
   const fx = ELEMENT_FX[event.element] ?? ELEMENT_FX.fire;
-  const allyIndex = ALLY_DEFS.findIndex((a) => a.element === event.element);
-  const startX = allyIndex >= 0 ? ALLY_X_POSITIONS[allyIndex] : W * 0.5;
+  const startX = ALLY_X_POSITIONS[index % ALLY_X_POSITIONS.length];
 
   const x = useRef(new Animated.Value(startX)).current;
   const y = useRef(new Animated.Value(ALLY_Y)).current;
@@ -67,10 +65,12 @@ function Projectile({ event, index }: { event: AttackEvent; index: number }) {
       {/* Trail circle */}
       <Animated.View style={[styles.trail, {
         backgroundColor: fx.trail,
-        transform: [{ translateX: Animated.add(x, new Animated.Value(-10)) },
-                    { translateY: Animated.add(y, new Animated.Value(-10)) }],
+        transform: [
+          { translateX: Animated.add(x, new Animated.Value(-10)) },
+          { translateY: Animated.add(y, new Animated.Value(-10)) },
+          { scale },
+        ],
         opacity: Animated.multiply(opacity, new Animated.Value(0.6)),
-        scale,
       }]} pointerEvents="none" />
 
       {/* Main projectile */}

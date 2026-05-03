@@ -6,6 +6,20 @@ import React, {
   useRef,
   useState,
 } from "react";
+import {
+  getGradeWeight,
+  SUMMON_COST_SINGLE,
+  UNIT_POOL,
+  type UnitData,
+  type UnitGrade,
+} from "@/data/units";
+import {
+  CSV_ENEMIES,
+  CSV_UNITS,
+  formatSkillDescription,
+  getSkillById,
+  getUnitSkillsByLink,
+} from "@/data/battleCsvData";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -45,20 +59,23 @@ export type Ally = {
   def:          number;
   hp:           number;
   maxHp:        number;
-  skillType:    "active" | "passive";
-  skillName:    string;
-  skillDesc:    string;
+  normalSkillTrigger: "Active" | "Passive";
+  normalSkillName:    string;
+  normalSkillDesc:    string;
   skillIcon:    string;
-  giantSkillName: string;
-  giantSkillDesc: string;
+  bigSkillName: string;
+  bigSkillDesc: string;
 };
 
 export type Boss = {
+  enemyId:      number;
+  name:         string;
   hp:           number;
   maxHp:        number;
   atk:          number;
   def:          number;
   element:      Element;
+  skillIds:     [number, number, number];
   count:        number;    // current countdown
   maxCount:     number;    // 3 normally → 2 when enraged
   skillIndex:   number;    // next skill to use (0,1,2 cycling)
@@ -81,7 +98,7 @@ export type AttackEvent = {
 export type DamageFloat = {
   id:    string;
   value: number;
-  type:  "damage" | "heal" | "blast";
+  type:  "damage" | "heal" | "blast" | "weak" | "strong" | "crit" | "weak_crit" | "strong_crit";
   row:   number;
   col:   number;
 };
@@ -94,6 +111,7 @@ export type CombatHit = {
   allyIdx?:   number;
   strong?:    boolean;
   weak?:      boolean;
+  heal?:      boolean;
 };
 
 export type BlockBreakEvent = {
@@ -109,8 +127,16 @@ export type BossSkillEffect = "none" | "tenjikaibaku" | "cheonbeol_charge" | "ch
 
 export const GRID_COLS     = 6;
 export const GRID_ROWS     = 5;
-export const FEVER_MAX     = 50;
-export const FEVER_BASE_MS = 6000;
+export const FEVER_MAX     = 1000;
+export const FEVER_BASE_MS = 8000;
+export const SKILL_GAUGE_MAX = 40;
+const ALLY_DAMAGE_SCALE = 20;
+const BOSS_DAMAGE_SCALE = 1;
+const BATTLE_SPEED_MULTIPLIER = 1;
+
+function fastMs(ms: number): number {
+  return Math.max(1, Math.floor(ms / BATTLE_SPEED_MULTIPLIER));
+}
 
 // ─── Fever patterns (20 one-stroke-friendly layouts, 5 rows × 6 cols = 30) ───
 // Each array: row0_col0..5, row1_col0..5, ..., row4_col0..5
@@ -191,72 +217,97 @@ export function elementMult(attacker: Element, defender: Element): number {
 
 // ─── Boss skill definitions ───────────────────────────────────────────────────
 
-export const GRAK_SKILLS: BossSkill[] = [
-  {
-    name:     "낙석 주의",
-    desc:     "퍼즐 판의 랜덤한 3개 칸에 바위를 소환합니다.",
-    animHint: "rock_fall",
-  },
-  {
-    name:     "대지의 울림",
-    desc:     "아군 전체에게 광역 데미지 + 피버 게이지 15% 감소.",
-    animHint: "earth_roar",
-  },
-  {
-    name:     "이중 패턴",
-    desc:     "퍼즐 블록을 모두 먹어치운 후 새 블록으로 교체, 전체 광역 공격을 시전합니다.",
-    animHint: "dual_pattern",
-  },
-];
+export const GRAK_SKILLS: BossSkill[] = [9001, 9002, 9003].map((id) => {
+  const s = getSkillById(id)!;
+  const animHint = id === 9001 ? "rock_fall" : id === 9002 ? "earth_roar" : "dual_pattern";
+  return { name: s.name, desc: formatSkillDescription(s), animHint };
+});
 
 // ─── Ally definitions ─────────────────────────────────────────────────────────
 
-export const ALLY_DEFS = [
-  {
-    id: "fire", element: "fire" as Element, name: "아카네",
-    emoji: "🔥", label: "불",
-    borderColor: "#F97316", bgTop: "#FFF7ED", bgBot: "#FED7AA", textColor: "#C2410C",
-    atk: 2800, def: 1200, maxHp: 45000,
-    skillType: "active" as const,
-    skillName: "삼중 강타", skillIcon: "🔥",
-    skillDesc: "적에게 일반 공격을 3번 시전합니다.",
-    giantSkillName: "불꽃 보충",
-    giantSkillDesc: "거대 블록 파괴 시 빨간 블록 3개를 추가합니다.",
-  },
-  {
-    id: "water", element: "water" as Element, name: "미유",
-    emoji: "💧", label: "물",
-    borderColor: "#3B82F6", bgTop: "#EFF6FF", bgBot: "#BFDBFE", textColor: "#1D4ED8",
-    atk: 1400, def: 2800, maxHp: 80000,
-    skillType: "active" as const,
-    skillName: "핑크 물결", skillIcon: "💕",
-    skillDesc: "거대 블록 주변에 핑크 블록 3개를 배치합니다.",
-    giantSkillName: "파도 공세",
-    giantSkillDesc: "거대 블록 파괴 시 아군 전체 공격력을 1턴간 1.5배 증가시킵니다.",
-  },
-  {
-    id: "wind", element: "wind" as Element, name: "시즈카",
-    emoji: "🌀", label: "풍",
-    borderColor: "#10B981", bgTop: "#ECFDF5", bgBot: "#A7F3D0", textColor: "#065F46",
-    atk: 2200, def: 1600, maxHp: 58000,
-    skillType: "active" as const,
-    skillName: "초록 선풍", skillIcon: "🌿",
-    skillDesc: "풍속성 2×2 거대 블록 1개를 생성합니다.",
-    giantSkillName: "폭풍 강타",
-    giantSkillDesc: "거대 블록 크기에 따라 강해지는 풍속성 공격을 합니다.",
-  },
-];
+const elementTheme: Record<Element, { label: string; emoji: string; borderColor: string; bgTop: string; bgBot: string; textColor: string }> = {
+  fire: { label: "불", emoji: "🔥", borderColor: "#F97316", bgTop: "#FFF7ED", bgBot: "#FED7AA", textColor: "#C2410C" },
+  water: { label: "물", emoji: "💧", borderColor: "#3B82F6", bgTop: "#EFF6FF", bgBot: "#BFDBFE", textColor: "#1D4ED8" },
+  wind: { label: "풍", emoji: "🌀", borderColor: "#10B981", bgTop: "#ECFDF5", bgBot: "#A7F3D0", textColor: "#065F46" },
+  light: { label: "빛", emoji: "⚡", borderColor: "#F59E0B", bgTop: "#FFFBEB", bgBot: "#FDE68A", textColor: "#92400E" },
+};
 
-function makeAllies(): Ally[] {
-  return ALLY_DEFS.map((d) => ({ ...d, hp: d.maxHp }));
+export const ALLY_DEFS = CSV_UNITS.slice(0, 3).map((u, idx) => {
+  const t = elementTheme[u.element];
+  const linked = getUnitSkillsByLink(u.unitId);
+  const slot2 = linked.slot2 ?? getSkillById(5001 + (idx % 3)) ?? getSkillById(5001)!;
+  const bigSkill = linked.bigBlock ?? getSkillById(5004 + (idx % 3)) ?? getSkillById(5004)!;
+  return {
+    id: String(u.unitId),
+    element: u.element as Element,
+    name: u.name,
+    emoji: t.emoji,
+    label: t.label,
+    borderColor: t.borderColor,
+    bgTop: t.bgTop,
+    bgBot: t.bgBot,
+    textColor: t.textColor,
+    atk: u.atk,
+    def: u.def,
+    maxHp: u.maxHp,
+    normalSkillTrigger: slot2.trigger === "Active" ? "Active" : "Passive",
+    normalSkillName: slot2.name,
+    skillIcon: t.emoji,
+    normalSkillDesc: formatSkillDescription(slot2),
+    bigSkillName: bigSkill.name,
+    bigSkillDesc: formatSkillDescription(bigSkill),
+  };
+});
+
+const DEFAULT_BATTLE_DECK = CSV_UNITS.slice(0, 3).map((u) => String(u.unitId));
+
+function buildAllyFromCsvUnit(u: (typeof CSV_UNITS)[number], idx = 0): Ally {
+  const t = elementTheme[u.element];
+  const linked = getUnitSkillsByLink(u.unitId);
+  const slot2 = linked.slot2 ?? getSkillById(5001 + (idx % 3)) ?? getSkillById(5001)!;
+  const bigSkill = linked.bigBlock ?? getSkillById(5004 + (idx % 3)) ?? getSkillById(5004)!;
+  return {
+    id: String(u.unitId),
+    element: u.element as Element,
+    name: u.name,
+    emoji: t.emoji,
+    label: t.label,
+    borderColor: t.borderColor,
+    bgTop: t.bgTop,
+    bgBot: t.bgBot,
+    textColor: t.textColor,
+    atk: u.atk,
+    def: u.def,
+    hp: u.maxHp,
+    maxHp: u.maxHp,
+    normalSkillTrigger: slot2.trigger === "Active" ? "Active" : "Passive",
+    normalSkillName: slot2.name,
+    normalSkillDesc: formatSkillDescription(slot2),
+    skillIcon: t.emoji,
+    bigSkillName: bigSkill.name,
+    bigSkillDesc: formatSkillDescription(bigSkill),
+  };
+}
+
+function makeAllies(deckUnitIds: string[] = DEFAULT_BATTLE_DECK): Ally[] {
+  const picked = deckUnitIds
+    .map((id) => CSV_UNITS.find((u) => String(u.unitId) === id))
+    .filter(Boolean) as (typeof CSV_UNITS)[number][];
+  const ready = (picked.length ? picked : CSV_UNITS.slice(0, 3)).slice(0, 3);
+  while (ready.length < 3) ready.push(CSV_UNITS[ready.length] ?? CSV_UNITS[0]);
+  return ready.map((u, i) => buildAllyFromCsvUnit(u, i));
 }
 
 function makeBoss(): Boss {
+  const e = CSV_ENEMIES[Math.floor(Math.random() * CSV_ENEMIES.length)];
   return {
-    hp: 300000, maxHp: 300000,
-    atk: 5500, def: 2500,
+    enemyId: e.enemyId,
+    name: e.name,
+    hp: e.maxHp, maxHp: e.maxHp,
+    atk: e.atk, def: e.def,
     element: "light" as Element,
-    count: 3, maxCount: 3,
+    skillIds: e.skillIds,
+    count: e.actionCountMax, maxCount: e.actionCountMax,
     skillIndex: 0,
     isEnraged: false,
   };
@@ -293,6 +344,42 @@ export function isAdjacent(a: [number, number], b: [number, number]): boolean {
     Math.abs(a[1] - b[1]) <= 1 &&
     (a[0] !== b[0] || a[1] !== b[1])
   );
+}
+
+function hasAnyChainPath(grid: Cell[][], lockedColors: BlockColor[] = []): boolean {
+  const seen = Array.from({ length: GRID_ROWS }, () => Array.from({ length: GRID_COLS }, () => false));
+  const lockedSet = new Set(lockedColors);
+  for (let r = 0; r < GRID_ROWS; r++) {
+    for (let c = 0; c < GRID_COLS; c++) {
+      if (seen[r][c]) continue;
+      const cell = grid[r][c];
+      if (!cell || (cell.kind !== "normal" && cell.kind !== "obstacle1")) continue;
+      const color = cell.kind === "normal" ? cell.color : cell.color;
+      if (lockedSet.has(color)) continue;
+      let count = 0;
+      const q: Array<[number, number]> = [[r, c]];
+      seen[r][c] = true;
+      while (q.length) {
+        const [cr, cc] = q.pop()!;
+        count++;
+        const dirs: Array<[number, number]> = [[1,0],[-1,0],[0,1],[0,-1]];
+        for (const [dr, dc] of dirs) {
+          const nr = cr + dr;
+          const nc = cc + dc;
+          if (nr < 0 || nr >= GRID_ROWS || nc < 0 || nc >= GRID_COLS) continue;
+          if (seen[nr][nc]) continue;
+          const ncell = grid[nr][nc];
+          if (!ncell || (ncell.kind !== "normal" && ncell.kind !== "obstacle1")) continue;
+          const nColor = ncell.kind === "normal" ? ncell.color : ncell.color;
+          if (nColor !== color || lockedSet.has(nColor)) continue;
+          seen[nr][nc] = true;
+          q.push([nr, nc]);
+        }
+      }
+      if (count >= 3) return true;
+    }
+  }
+  return false;
 }
 
 // Returns the color of the chain (all blocks must be same color)
@@ -401,6 +488,51 @@ function spawnObstacle1(grid: Cell[][], count: number): Cell[][] {
   return g;
 }
 
+// Fire giant passive: ensure up to `count` cells become red, even when board has empties.
+// Priority: non-red normal cells -> empty cells -> any normal cells.
+function injectFireBlocks(grid: Cell[][], count = 3): Cell[][] {
+  const g = grid.map((r) => [...r]);
+  const nonRedNormals: [number, number][] = [];
+  const empties: [number, number][] = [];
+  const anyNormals: [number, number][] = [];
+
+  for (let r = 0; r < GRID_ROWS; r++) {
+    for (let c = 0; c < GRID_COLS; c++) {
+      const cell = g[r][c];
+      if (cell?.kind === "normal") {
+        anyNormals.push([r, c]);
+        if ((cell as NormalBlock).color !== "red") nonRedNormals.push([r, c]);
+      } else if (cell === null) {
+        empties.push([r, c]);
+      }
+    }
+  }
+
+  const pickFrom = (arr: [number, number][], n: number): [number, number][] => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, n);
+  };
+
+  const selected = [
+    ...pickFrom(nonRedNormals, count),
+  ];
+  if (selected.length < count) {
+    selected.push(...pickFrom(empties, count - selected.length));
+  }
+  if (selected.length < count) {
+    selected.push(...pickFrom(anyNormals, count - selected.length));
+  }
+
+  for (const [r, c] of selected.slice(0, count)) {
+    g[r][c] = { kind: "normal", color: "red", level: 1 };
+  }
+  return g;
+}
+
 // ─── Giant block helpers ──────────────────────────────────────────────────────
 
 let giantIdCounter = 0;
@@ -464,7 +596,7 @@ function explodeGiant(
   const giant = giants.find((g) => g.id === giantId);
   if (!giant) return { grid, giants, cleared: [] };
 
-  const radius = giant.size === 2 ? 1 : 2;
+  const radius = 1; // 3x3 giant explosion radius reduced from 2 to 1
   const newGrid = grid.map((r) => [...r]);
 
   // Remove giant_part cells
@@ -508,9 +640,14 @@ function explodeGiant(
 // Ally attack: block-numbered diminishing returns formula (1/3 of old damage scale)
 // Damage = Σ(i=1..N) { levelAvg × 636 × typeM × bonus / sqrt(i) }
 // Each block numbered from 1: block 1 full value, block 2 ~ 70%, block 3 ~ 58%, etc.
+function calcDefenseAdjustedDamage(atk: number, multiplier: number, targetDef: number): number {
+  return atk * multiplier * (1000 / (1000 + Math.max(0, targetDef)));
+}
+
 function calcAllyDamage(
   normalBlocksRemoved: NormalBlock[],
   _pathLength: number,
+  attackerAtk: number,
   attackerElement: Element,
   bossElement: Element,
   bossDef: number,
@@ -518,15 +655,11 @@ function calcAllyDamage(
 ): number {
   const count = normalBlocksRemoved.length;
   if (count === 0) return 0;
-  const typeM    = elementMult(attackerElement, bossElement);
+  const typeM = elementMult(attackerElement, bossElement);
   const levelAvg = normalBlocksRemoved.reduce((s, b) => s + b.level, 0) / count;
-  // Base per-block damage coefficient (1/3 scale vs old formula)
-  const basePerBlock = levelAvg * 636 * typeM * panelExplosionBonus;
-  let total = 0;
-  for (let i = 1; i <= count; i++) {
-    total += basePerBlock / Math.sqrt(i);
-  }
-  return Math.max(1, Math.floor(total * 1.3) - Math.floor(bossDef * 0.05));
+  const base = calcDefenseAdjustedDamage(attackerAtk * levelAvg, panelExplosionBonus * typeM, bossDef);
+  const logBonus = count <= 3 ? 1 : 1 + Math.log(count - 2);
+  return Math.max(1, Math.floor(base * logBonus * ALLY_DAMAGE_SCALE));
 }
 
 // Fever burst damage: same diminishing formula applied to total fever blocks
@@ -543,14 +676,26 @@ function calcFeverBurstDamage(
   for (let i = 1; i <= blockCount; i++) {
     total += basePerBlock / Math.sqrt(i);
   }
-  return Math.max(1, Math.floor(total) - Math.floor(bossDef * 0.05));
+  return Math.max(1, Math.floor(total * ALLY_DAMAGE_SCALE) - Math.floor(bossDef * 0.05));
 }
 
 // Boss attack on ally
-function calcBossDamage(bossAtk: number, allyDef: number, allyIsPassiveWater: boolean): number {
+function calcBossDamage(bossAtk: number, allyDef: number, allyIsPassiveWater: boolean, bossSkillMultiplier = 1): number {
   const reduction = allyIsPassiveWater ? 0.85 : 1.0; // 미유 패시브 15% 감소
-  const raw = Math.max(Math.floor(bossAtk * 0.1), bossAtk - allyDef);
-  return Math.floor(raw * reduction * 1.3);
+  const raw = calcDefenseAdjustedDamage(bossAtk, bossSkillMultiplier, allyDef) * BOSS_DAMAGE_SCALE;
+  return Math.max(1, Math.floor(raw * reduction));
+}
+
+function pickSummonGrade(): UnitGrade {
+  const roll = Math.random() * 100;
+  if (roll < getGradeWeight("SSR")) return "SSR";
+  if (roll < getGradeWeight("SSR") + getGradeWeight("SR")) return "SR";
+  return "R";
+}
+
+function pickRandomUnitByGrade(grade: UnitGrade): UnitData {
+  const pool = UNIT_POOL.filter((u) => u.grade === grade);
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 // ─── Context type ─────────────────────────────────────────────────────────────
@@ -562,6 +707,7 @@ export type GameContextType = {
   boss:              Boss;
   bossAnim:          BossAnimState;
   bossSkillEffect:   BossSkillEffect;
+  bossSkills:        BossSkill[];
   currentAllyIdx:    number;
   allyTurnsLeft:     number;
   battlePhase:       BattlePhase;
@@ -582,13 +728,21 @@ export type GameContextType = {
   score:             number;
   allyAtkBuffActive: boolean;
   battleLog:         string[];
+  allySkillTexts:    Array<string | null>;
   bossCountFull:     boolean;
   rockDropCells:     [number, number][];
+  crystals:          number;
+  ownedUnits:        UnitData[];
+  battleDeckUnitIds: string[];
   startLink:         (row: number, col: number) => void;
   extendLink:        (row: number, col: number) => void;
   endLink:           () => void;
   handleGiantTap:    (giantId: string) => void;
   useAllySkill:      (allyIdx: number) => void;
+  addCrystals:       (amount: number) => void;
+  summonUnits:       (count: 1 | 10) => UnitData[] | null;
+  setBattleDeck:     (unitIds: string[]) => void;
+  rerollBoard:       () => void;
   addBattleLog:      (entry: string) => void;
   resetGame:         () => void;
 };
@@ -598,9 +752,10 @@ export type GameContextType = {
 const GameContext = createContext<GameContextType | null>(null);
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
+  const [battleDeckUnitIds, setBattleDeckUnitIds] = useState<string[]>(DEFAULT_BATTLE_DECK);
   const [grid,            setGrid]            = useState<Cell[][]>(makeGrid());
   const [giants,          setGiants]          = useState<GiantBlock[]>([]);
-  const [allies,          setAllies]          = useState<Ally[]>(makeAllies());
+  const [allies,          setAllies]          = useState<Ally[]>(makeAllies(DEFAULT_BATTLE_DECK));
   const [boss,            setBoss]            = useState<Boss>(makeBoss());
   const [bossAnim,        setBossAnim]        = useState<BossAnimState>("idle");
   const [bossSkillEffect, setBossSkillEffect] = useState<BossSkillEffect>("none");
@@ -613,7 +768,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [combatHits,      setCombatHits]      = useState<CombatHit[]>([]);
   const [blockBreakEvent, setBlockBreakEvent] = useState<BlockBreakEvent | null>(null);
   const [allySkillGauges, setAllySkillGauges] = useState<number[]>([0, 0, 0]);
-  const [allyTurnsLeft,   setAllyTurnsLeft]   = useState(3);
+  const [allyTurnsLeft,   setAllyTurnsLeft]   = useState(1);
   const [lockedColors,    setLockedColors]    = useState<BlockColor[]>([]);
   const [lockedTurnsLeft, setLockedTurnsLeft] = useState(0);
   const [feverGauge,      setFeverGauge]      = useState(0);
@@ -624,20 +779,32 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [score,           setScore]           = useState(0);
   const [allyAtkBuffActive, setAllyAtkBuffActive] = useState(false);
   const [battleLog,       setBattleLog]       = useState<string[]>([]);
+  const [allySkillTexts,  setAllySkillTexts]  = useState<Array<string | null>>([null, null, null]);
   const [bossCountFull,   setBossCountFull]   = useState(false);
+  const bossSkills: BossSkill[] = boss.skillIds.map((id) => {
+    const s = getSkillById(id);
+    return {
+      name: s?.name ?? `Skill ${id}`,
+      desc: s ? formatSkillDescription(s) : "Unknown skill",
+      animHint: id === 9001 ? "rock_fall" : id === 9002 ? "earth_roar" : "dual_pattern",
+    };
+  }) as BossSkill[];
+
   const [rockDropCells,   setRockDropCells]   = useState<[number,number][]>([]);
+  const [crystals,        setCrystals]        = useState(3200);
+  const [ownedUnits,      setOwnedUnits]      = useState<UnitData[]>(UNIT_POOL.slice(0, 4));
 
   // Synchronous refs
   const gridRef             = useRef(grid);
   const giantsRef           = useRef<GiantBlock[]>([]);
-  const alliesRef           = useRef<Ally[]>(makeAllies());
+  const alliesRef           = useRef<Ally[]>(makeAllies(DEFAULT_BATTLE_DECK));
   const bossRef             = useRef<Boss>(makeBoss());
   const linkPathRef         = useRef<[number, number][]>([]);
   const isLinkingRef        = useRef(false);
   const currentAllyIdxRef   = useRef(0);
   const battlePhaseRef      = useRef<BattlePhase>("PLAYER_TURN");
   const allySkillGaugesRef  = useRef<number[]>([0, 0, 0]);
-  const allyTurnsLeftRef    = useRef(3);
+  const allyTurnsLeftRef    = useRef(1);
   const lockedColorsRef     = useRef<BlockColor[]>([]);
   const lockedTurnsLeftRef  = useRef(0);
   const feverGaugeRef         = useRef(0);
@@ -653,6 +820,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const eventCounter        = useRef(0);
   const combatHitCounter    = useRef(0);
   const pendingFeverRef     = useRef(false);
+  const skipGridRefillOnceRef = useRef(false);
   const allyAtkBuffRef      = useRef(1.0);       // current buff multiplier (1.0 = none)
   const allyAtkBuffTurnsRef = useRef(0);          // turns remaining
   const battleLogRef        = useRef<string[]>([]);
@@ -670,21 +838,24 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const addFloat = useCallback((value: number, type: DamageFloat["type"]) => {
     const id = `f${floatCounter.current++}`;
     setDamageFloats((p) => [...p, { id, value, type, row: 0, col: 0 }]);
-    setTimeout(() => setDamageFloats((p) => p.filter((x) => x.id !== id)), 1400);
+    setTimeout(() => setDamageFloats((p) => p.filter((x) => x.id !== id)), fastMs(1400));
   }, []);
 
   const addAttackEvent = useCallback((element: Element, damage: number, isMatched?: boolean) => {
     const id = `atk${eventCounter.current++}`;
     setAttackEvents((p) => [...p, { id, element, damage, isMatched }]);
-    setTimeout(() => setAttackEvents((p) => p.filter((x) => x.id !== id)), 1800);
+    setTimeout(() => setAttackEvents((p) => p.filter((x) => x.id !== id)), fastMs(1800));
   }, []);
 
   const addCombatHit = useCallback((
     element: Element, damage: number,
-    targetType: CombatHit["targetType"], allyIdx?: number, strong?: boolean, weak?: boolean
+    targetType: CombatHit["targetType"], allyIdx?: number, strong?: boolean, weak?: boolean, heal?: boolean
   ) => {
     const id = `ch${combatHitCounter.current++}`;
-    setCombatHits((p) => [...p.slice(-9), { id, element, damage, targetType, allyIdx, strong, weak }]);
+    setCombatHits((p) => [...p.slice(-12), { id, element, damage, targetType, allyIdx, strong, weak, heal }]);
+    setTimeout(() => {
+      setCombatHits((p) => p.filter((x) => x.id !== id));
+    }, fastMs(900));
   }, []);
 
   const addBattleLog = useCallback((entry: string) => {
@@ -693,6 +864,22 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const line = `[${ts}] ${entry}`;
     battleLogRef.current = [...battleLogRef.current.slice(-99), line];
     setBattleLog([...battleLogRef.current]);
+  }, []);
+
+  const showAllySkillText = useCallback((allyIdx: number, text: string) => {
+    if (allyIdx < 0) return;
+    setAllySkillTexts((prev) => {
+      const next = [...prev];
+      next[allyIdx] = text;
+      return next;
+    });
+    setTimeout(() => {
+      setAllySkillTexts((prev) => {
+        const next = [...prev];
+        if (next[allyIdx] === text) next[allyIdx] = null;
+        return next;
+      });
+    }, fastMs(1200));
   }, []);
 
   // ─── Fever ────────────────────────────────────────────────────────────────
@@ -765,16 +952,33 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   // ─── Boss HP damage + enrage check ────────────────────────────────────────
 
-  const damageBoss = useCallback((dmg: number, element: Element, srcAllyIdx?: number, isMatched?: boolean) => {
+  const damageBoss = useCallback((
+    dmg: number,
+    element: Element,
+    srcAllyIdx?: number,
+    isMatched?: boolean,
+    skillText?: string,
+    isCrit?: boolean
+  ) => {
     if (dmg <= 0) return;
     const b = bossRef.current;
     addAttackEvent(element, dmg, isMatched);
     addCombatHit(element, dmg, "boss", srcAllyIdx, isMatched ?? dmg > 15000);
     setBossAnim("hit");
-    setTimeout(() => setBossAnim("idle"), 450);
+    setTimeout(() => setBossAnim("idle"), fastMs(450));
     const newHp = Math.max(0, b.hp - dmg);
     const newScore = score + dmg;
     setScore(newScore);
+    const floatType: DamageFloat["type"] =
+      isMatched === false
+        ? (isCrit ? "weak_crit" : "weak")
+        : isMatched === true
+        ? (isCrit ? "strong_crit" : "strong")
+        : (isCrit ? "crit" : "damage");
+    addFloat(dmg, floatType);
+    if (srcAllyIdx !== undefined) {
+      showAllySkillText(srcAllyIdx, skillText ?? "기본 공격");
+    }
 
     // Enrage check: HP drops to ≤30%
     const shouldEnrage = !b.isEnraged && newHp <= b.maxHp * 0.3;
@@ -788,29 +992,39 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (shouldEnrage) {
       setBossSkillEffect("none"); // visual reset
     }
-  }, [addAttackEvent, addCombatHit, score]);
+  }, [addAttackEvent, addCombatHit, score, addFloat, showAllySkillText]);
 
   // ─── Heal all allies ──────────────────────────────────────────────────────
 
   const healAllAllies = useCallback((perAlly: number) => {
-    const hit = alliesRef.current.map((al) => ({
+    const before = alliesRef.current;
+    const hit = before.map((al) => ({
       ...al, hp: Math.min(al.maxHp, al.hp + perAlly),
     }));
     syncAllies(hit);
-    addFloat(perAlly, "heal");
-  }, [addFloat]);
+    before.forEach((al, idx) => {
+      const healed = Math.max(0, Math.min(al.maxHp, al.hp + perAlly) - al.hp);
+      if (healed > 0) addCombatHit(al.element, healed, "ally", idx, false, false, true);
+    });
+  }, [addCombatHit]);
 
   // ─── Boss skill execution ─────────────────────────────────────────────────
 
   const executeBossSkill = useCallback(() => {
     const b   = bossRef.current;
     const idx = b.skillIndex;
-    const skill = GRAK_SKILLS[idx];
+    const skillId = b.skillIds[idx] ?? 9001;
+    const skillData = getSkillById(skillId);
+    const skill = {
+      name: skillData?.name ?? "보스 스킬",
+      desc: skillData ? formatSkillDescription(skillData) : "강력한 공격을 시전합니다.",
+      animHint: (skillId === 9001 ? "rock_fall" : skillId === 9002 ? "earth_roar" : "dual_pattern") as BossSkillEffect,
+    };
 
     setBossSkillEffect(skill.animHint as BossSkillEffect);
     setBossAnim("attack");
 
-    if (idx === 0) {
+    if (skillId === 9001) {
       // 낙석 주의: BattleArea RockFallOverlay + 퍼즐 내 낙석 애니메이션
       setTimeout(() => {
         const g = gridRef.current;
@@ -834,24 +1048,25 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         }, 600);
       }, 800);
 
-    } else if (idx === 1) {
+    } else if (skillId === 9002) {
       // 대지의 울림: AoE damage to all allies + fever gauge -15%
       setTimeout(() => {
+        const m = getSkillById(9002)?.powerMultiplier ?? 1.5;
         const a = alliesRef.current;
         const hit = a.map((al) => {
           const isWater = al.element === "water";
-          const dmg = calcBossDamage(b.atk, al.def, isWater);
+          const dmg = calcBossDamage(b.atk, al.def, isWater, m);
           return { ...al, hp: Math.max(0, al.hp - dmg) };
         });
         syncAllies(hit);
         a.forEach((al, i) => {
           setTimeout(() => {
             const isWater = al.element === "water";
-            addCombatHit("light", calcBossDamage(b.atk, al.def, isWater), "ally", i, true);
+                addCombatHit("light", calcBossDamage(b.atk, al.def, isWater, m), "ally", i, true);
           }, i * 150);
         });
         // Reduce fever gauge 15%
-        const newFeverGauge = Math.max(0, feverGaugeRef.current - 15);
+        const newFeverGauge = Math.max(0, feverGaugeRef.current - Math.floor(FEVER_MAX * 0.15));
         feverGaugeRef.current = newFeverGauge;
         setFeverGauge(newFeverGauge);
         setBossSkillEffect("none");
@@ -860,7 +1075,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         syncBoss({ ...bossRef.current, count: bossRef.current.maxCount, skillIndex: 2 });
       }, 1000);
 
-    } else if (idx === 2) {
+    } else if (skillId === 9003) {
       // 이중 패턴: suck all blocks → refill → AoE attack
       setTimeout(() => {
         setBossSkillEffect("dual_pattern");
@@ -879,17 +1094,18 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             syncGrid(freshGrid);
             // 700ms for blocks to fall in, then AoE attack
             setTimeout(() => {
+              const m = getSkillById(9003)?.powerMultiplier ?? 2;
               const a = alliesRef.current;
               const hit = a.map((al) => {
                 const isWater = al.element === "water";
-                const dmg = calcBossDamage(b.atk, al.def, isWater);
+                const dmg = calcBossDamage(b.atk, al.def, isWater, m);
                 return { ...al, hp: Math.max(0, al.hp - dmg) };
               });
               syncAllies(hit);
               a.forEach((al, i) => {
                 setTimeout(() => {
                   const isWater = al.element === "water";
-                  addCombatHit("light", calcBossDamage(b.atk, al.def, isWater), "ally", i, true);
+                    addCombatHit("light", calcBossDamage(b.atk, al.def, isWater, m), "ally", i, true);
                 }, i * 130);
               });
               setBossSkillEffect("none");
@@ -899,6 +1115,27 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             }, 700);
           }, 700);
         }, 600);
+      }, 500);
+    } else {
+      // Generic boss action skill (e.g. 9004, 9005): heavy AoE
+      setTimeout(() => {
+        const m = skillData?.powerMultiplier ?? 2.2;
+        const a = alliesRef.current;
+        const hit = a.map((al) => {
+          const isWater = al.element === "water";
+          const dmg = calcBossDamage(b.atk, al.def, isWater, m);
+          return { ...al, hp: Math.max(0, al.hp - dmg) };
+        });
+        syncAllies(hit);
+        a.forEach((al, i) => {
+          setTimeout(() => {
+            const isWater = al.element === "water";
+            addCombatHit("light", calcBossDamage(b.atk, al.def, isWater, m), "ally", i, true);
+          }, i * 120);
+        });
+        setBossSkillEffect("none");
+        setBossAnim("idle");
+        syncBoss({ ...bossRef.current, count: bossRef.current.maxCount, skillIndex: (idx + 1) % 3 });
       }, 500);
     }
   }, [addCombatHit]);
@@ -921,12 +1158,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     addFloat(dmg, "damage");
     addCombatHit("light", dmg, "ally", targetIdx, false);
     setBossAnim("attack");
-    setTimeout(() => setBossAnim("idle"), 450);
+    setTimeout(() => setBossAnim("idle"), fastMs(450));
   }, [addFloat, addCombatHit]);
 
   // ─── Phase transitions ────────────────────────────────────────────────────
 
-  const doCleanup = useCallback(() => {
+  const doCleanup = useCallback((options?: { skipGridRefill?: boolean }) => {
     syncPhase("CLEANUP_PHASE");
 
     // Expire locked color turns (only during normal play, not fever)
@@ -957,16 +1194,18 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           currentAllyIdxRef.current = next;
           setCurrentAllyIdx(next);
         }
-        allyTurnsLeftRef.current = 3;
-        setAllyTurnsLeft(3);
+        allyTurnsLeftRef.current = 1;
+        setAllyTurnsLeft(1);
       } else {
         allyTurnsLeftRef.current = newTurns;
         setAllyTurnsLeft(newTurns);
       }
     }
 
-    // Fill empty cells (gravity)
-    const filled = applyGravity(gridRef.current);
+    // Fill empty cells (gravity), unless this cleanup comes right after boss action.
+    const shouldSkipGridRefill = options?.skipGridRefill || skipGridRefillOnceRef.current;
+    skipGridRefillOnceRef.current = false;
+    const filled = shouldSkipGridRefill ? gridRef.current : applyGravity(gridRef.current);
 
     // If in fever: clear all giants + replace entire grid with next pattern
     if (isFeverRef.current) {
@@ -1013,11 +1252,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         setBossCountFull(false);
         executeBossSkill();
         setTimeout(() => {
+          // Always run gravity + refill after boss skill so cleared cells never stay empty
+          // (dual_pattern / rock / etc. leave a playable board before PLAYER_TURN).
           doCleanup();
         }, isDualPattern ? 3500 : 2000);
       }, 1200);
     } else {
-      // Just decrement, no attack
+      // Just decrement count — still refill puzzle (gravity + new blocks) after player cleared cells
       syncBoss({ ...b, count: newCount });
       setTimeout(() => {
         doCleanup();
@@ -1042,7 +1283,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const totalColorBlocks = (Object.values(colorBlocks) as number[]).reduce((s, v) => s + v, 0);
 
     if (totalColorBlocks <= 0) {
-      setTimeout(() => doBossPhase(), 200);
+      setTimeout(() => doBossPhase(), fastMs(200));
       return;
     }
 
@@ -1051,7 +1292,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const aliveAllies = allies.map((al, i) => ({ al, i })).filter(({ al }) => al.hp > 0);
 
     if (aliveAllies.length === 0) {
-      setTimeout(() => doBossPhase(), 200);
+      setTimeout(() => doBossPhase(), fastMs(200));
       return;
     }
 
@@ -1082,15 +1323,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     // Pink blocks: heal
     if (colorBlocks.pink > 0) {
-      healAllAllies(colorBlocks.pink * 350);
+      healAllAllies(colorBlocks.pink * 160);
     }
 
     if (!anyAttack) {
-      setTimeout(() => doBossPhase(), 300);
+      setTimeout(() => doBossPhase(), fastMs(300));
       return;
     }
 
-    setTimeout(() => doBossPhase(), delay + 400);
+    setTimeout(() => doBossPhase(), fastMs(delay + 400));
   }, [damageBoss, doBossPhase, addFloat, healAllAllies]);
 
   // Keep feverEndDmgRef pointing to the latest handleFeverEnd
@@ -1253,10 +1494,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const allNormalRemoved = [...normalBlocks, ...removedObs1];
     const colorEl = color ? COLOR_ELEMENT[color] : null;
 
-    // Pink: heal (350 per block)
+    // Pink: heal (reduced value per block)
     const pinkCount = allNormalRemoved.filter((b) => b.color === "pink").length;
     if (pinkCount > 0) {
-      healAllAllies(pinkCount * 350);
+      healAllAllies(pinkCount * 160);
     }
 
     // ─── Support & Main Dealer System ────────────────────────────────────────
@@ -1268,7 +1509,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const curAlly         = alliesRef.current[curAllyIdx];
     const attackingBlocks = allNormalRemoved.filter((bl) => bl.color === color);
     const isMatched       = !!(curAlly && colorEl && colorEl !== "heal" && colorEl === curAlly.element);
-    const dmgMult         = isMatched ? 1.0 : 0.5;
+    const hasMatchingAlly = !!(
+      colorEl &&
+      colorEl !== "heal" &&
+      alliesRef.current.some((al) => al.element === colorEl && al.hp > 0)
+    );
+    const weakMismatch = !hasMatchingAlly;
+    const dmgMult = weakMismatch ? 0.5 : 1.0;
 
     if (curAlly && curAlly.hp > 0 && colorEl && colorEl !== "heal") {
       const dominantEl = colorEl as Element;
@@ -1276,26 +1523,31 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
       // Normal attack from cleared blocks (skip during fever — accumulated instead)
       if (attackingBlocks.length > 0 && !isFeverRef.current) {
-        const rawDmg   = calcAllyDamage(attackingBlocks, path.length, curAlly.element, b.element, b.def, giantExplodeBonus);
-        const finalDmg = Math.max(1, Math.floor(rawDmg * dmgMult * allyAtkBuffRef.current));
+        const rawDmg   = calcAllyDamage(attackingBlocks, path.length, curAlly.atk, curAlly.element, b.element, b.def, giantExplodeBonus);
+        const crit = Math.random() < 0.2;
+        const critMult = crit ? 1.5 : 1.0;
+        const finalDmg = Math.max(1, Math.floor(rawDmg * dmgMult * allyAtkBuffRef.current * critMult));
         setTimeout(() => {
-          damageBoss(finalDmg, curAlly.element, curAllyIdx, isMatched);
+          damageBoss(finalDmg, curAlly.element, curAllyIdx, !weakMismatch && isMatched, curAlly.normalSkillName, crit);
           if (isMatched) playMatchHit(); else playWeakHit();
-        }, 300);
+        }, fastMs(300));
         addBattleLog(
-          isMatched
+          weakMismatch
+            ? `[WEAK] ${curAlly.name} 약한 공격(속성 불일치) ${finalDmg.toLocaleString()} 데미지`
+            : isMatched
             ? `[BOOST] ${curAlly.name} 속성 일치! ${finalDmg.toLocaleString()} 데미지`
-            : `[WEAK] ${curAlly.name} 속성 불일치 (-50%) ${finalDmg.toLocaleString()} 데미지`
+            : `[HIT] ${curAlly.name} 연계 공격 ${finalDmg.toLocaleString()} 데미지`
         );
       }
 
       // Skill gauge: currentAlly gets full if match, half if mismatch
       if (attackingBlocks.length > 0) {
         const newGauges = [...allySkillGaugesRef.current];
-        const gaugeGain = Math.max(1, Math.floor(attackingBlocks.length * 5 * dmgMult));
-        if (curAlly.skillType === "active") {
+        const baseGain = attackingBlocks.length + (attackingBlocks.length > 3 ? (attackingBlocks.length - 3) * 0.5 : 0);
+        const gaugeGain = Math.max(1, Math.ceil(baseGain * dmgMult * 2));
+        if (curAlly.normalSkillTrigger === "Active") {
           const prev = newGauges[curAllyIdx];
-          newGauges[curAllyIdx] = Math.min(100, prev + gaugeGain);
+          newGauges[curAllyIdx] = Math.min(SKILL_GAUGE_MAX, prev + gaugeGain);
           if (newGauges[curAllyIdx] > prev) playGaugeSound();
         }
         // Support ally: if mismatch and a matching alive ally exists, they get 50% gauge
@@ -1303,12 +1555,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           const supportIdx = alliesRef.current.findIndex(
             (al, i) => i !== curAllyIdx && al.element === dominantEl && al.hp > 0
           );
-          if (supportIdx >= 0 && alliesRef.current[supportIdx].skillType === "active") {
-            const supportGain = Math.max(1, Math.floor(attackingBlocks.length * 5 * 0.5));
+          if (supportIdx >= 0 && alliesRef.current[supportIdx].normalSkillTrigger === "Active") {
+            const supportGain = Math.max(1, Math.ceil(baseGain * 1.0));
             const prev2 = newGauges[supportIdx];
-            newGauges[supportIdx] = Math.min(100, prev2 + supportGain);
+            newGauges[supportIdx] = Math.min(SKILL_GAUGE_MAX, prev2 + supportGain);
             if (newGauges[supportIdx] > prev2) playGaugeSound();
           }
+        }
+        if (giantIdsInPath.size > 0 && curAlly.normalSkillTrigger === "Active") {
+          newGauges[curAllyIdx] = Math.min(SKILL_GAUGE_MAX, newGauges[curAllyIdx] + 5);
         }
         allySkillGaugesRef.current = newGauges;
         setAllySkillGauges([...newGauges]);
@@ -1327,26 +1582,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         if (!owner || owner.hp <= 0) continue;
 
         if (owner.element === "fire") {
-          // 불꽃 보충: exactly 3 red blocks
+          // 불꽃 보충: board state(빈칸 포함)에 관계없이 최대 3칸을 빨강으로 보장 생성.
           setTimeout(() => {
-            const curGrid2 = gridRef.current;
-            const nonRed: [number,number][] = [];
-            for (let r2 = 0; r2 < GRID_ROWS; r2++)
-              for (let c2 = 0; c2 < GRID_COLS; c2++) {
-                const cell2 = curGrid2[r2][c2];
-                if (cell2?.kind === "normal" && (cell2 as NormalBlock).color !== "red")
-                  nonRed.push([r2, c2]);
-              }
-            for (let i = nonRed.length - 1; i > 0; i--) {
-              const j = Math.floor(Math.random() * (i + 1));
-              [nonRed[i], nonRed[j]] = [nonRed[j], nonRed[i]];
-            }
-            const toConv = nonRed.slice(0, 3);
-            if (toConv.length > 0) {
-              const ng2 = gridRef.current.map(row => [...row]);
-              for (const [r2, c2] of toConv) ng2[r2][c2] = { kind: "normal", color: "red", level: 1 };
-              syncGrid(ng2);
-            }
+            const ng2 = injectFireBlocks(gridRef.current, 3);
+            syncGrid(ng2);
           }, 500);
         } else if (owner.element === "water") {
           // 파도 공세: 1턴 ATK 버프 1.5배 + 크기별 치유
@@ -1380,14 +1619,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     // Fever gauge / fever block accumulation
     // Yellow (빛) blocks give 2× fever gauge as a bonus (no light ally exists)
     if (!isFeverRef.current) {
-      let feverGain = 0;
-      for (const [r, c] of clearedPositions) {
-        const cell    = g[r]?.[c];
-        const cellCol = cell?.kind === "normal"    ? (cell as NormalBlock).color
-                      : cell?.kind === "obstacle1" ? (cell as Obstacle1Block).color
-                      : "red";
-        feverGain += cellCol === "yellow" ? 2 : 1;
-      }
+      const removedCount = clearedPositions.length;
+      const feverGain = Math.floor((removedCount * 10) * (1 + Math.max(0, removedCount - 3) * 0.2));
       const newFever = Math.min(FEVER_MAX, feverGaugeRef.current + feverGain);
       feverGaugeRef.current = newFever;
       setFeverGauge(newFever);
@@ -1395,7 +1628,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         pendingFeverRef.current = true; // activated after combat sequence ends
       }
       // Normal play: proceed to boss phase after combat delay
-      setTimeout(() => doBossPhase(), 700);
+      setTimeout(() => doBossPhase(), fastMs(700));
     } else {
       // Fever: accumulate cleared blocks by color for burst damage
       feverBlocksRef.current += clearedPositions.length;
@@ -1414,7 +1647,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         feverColorBlocksRef.current[blk.color] = (feverColorBlocksRef.current[blk.color] ?? 0) + 1;
       }
       // Quickly refill grid with next pattern and return to player turn
-      setTimeout(() => doCleanup(), 400);
+      setTimeout(() => doCleanup(), fastMs(400));
     }
   }, [damageBoss, healAllAllies, addBattleLog, doBossPhase, doCleanup]);
 
@@ -1484,11 +1717,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Same color rule (fever = free connect, giant_part already handled above)
-    if (!isFeverRef.current) {
-      const ct = chainColor(cur, gridRef.current);
-      if (ct !== null && cellColor !== ct) return;
-    }
+    // Same color rule is always enforced, including fever mode.
+    const ct = chainColor(cur, gridRef.current);
+    if (ct !== null && cellColor !== ct) return;
 
     const newPath: [number, number][] = [...cur, [row, col]];
     linkPathRef.current = newPath;
@@ -1553,7 +1784,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     // Update fever gauge or fever block accumulation from giant tap
     if (!isFeverRef.current) {
-      const feverGain = allCleared.length;
+      const removedCount = allCleared.length;
+      const feverGain = Math.floor((removedCount * 10) * (1 + Math.max(0, removedCount - 3) * 0.2));
       const newFever  = Math.min(FEVER_MAX, feverGaugeRef.current + feverGain);
       feverGaugeRef.current = newFever;
       setFeverGauge(newFever);
@@ -1579,25 +1811,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         if (!owner2 || owner2.hp <= 0) continue;
 
         if (owner2.element === "fire") {
-          // 불꽃 보충: exactly 3 red blocks
-          const curGrid = gridRef.current;
-          const nonRed: [number,number][] = [];
-          for (let r = 0; r < GRID_ROWS; r++)
-            for (let c = 0; c < GRID_COLS; c++) {
-              const cell = curGrid[r][c];
-              if (cell?.kind === "normal" && (cell as NormalBlock).color !== "red")
-                nonRed.push([r, c]);
-            }
-          for (let i = nonRed.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [nonRed[i], nonRed[j]] = [nonRed[j], nonRed[i]];
-          }
-          const toConv = nonRed.slice(0, 3);
-          if (toConv.length > 0) {
-            const ng = gridRef.current.map(row => [...row]);
-            for (const [r, c] of toConv) ng[r][c] = { kind: "normal", color: "red", level: 1 };
-            syncGrid(ng);
-          }
+          // 불속성 거대블록 효과가 빈칸 많은 상태에서도 항상 보이도록 보장.
+          const ng = injectFireBlocks(gridRef.current, 3);
+          syncGrid(ng);
         } else if (owner2.element === "water") {
           // 파도 공세: 1턴 ATK 버프 1.5배 + 크기별 치유
           allyAtkBuffRef.current = 1.5;
@@ -1613,13 +1829,39 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           const ownerRef2 = owner2;
           const ownerIdxRef2 = ownerIdx2;
           setTimeout(() => {
-            const dmg = Math.max(1, Math.floor(ownerRef2.atk * multiplier * elementMult("wind", b.element) * allyAtkBuffRef.current) - b.def);
-            damageBoss(dmg, "wind", ownerIdxRef2);
+            const dmg = Math.max(
+              1,
+              Math.floor(
+                calcDefenseAdjustedDamage(ownerRef2.atk, multiplier * elementMult("wind", b.element) * allyAtkBuffRef.current, b.def)
+                * ALLY_DAMAGE_SCALE
+              )
+            );
+            damageBoss(dmg, "wind", ownerIdxRef2, true, ownerRef2.bigSkillName);
+          }, d);
+          windDelay += 250;
+        } else {
+          // Fallback: any attack-type giant skill uses the owner's elemental basic hit effect.
+          const d = windDelay;
+          const ownerRef2 = owner2;
+          const ownerIdxRef2 = ownerIdx2;
+          setTimeout(() => {
+            const multiplier = explG.size === 2 ? 7 : 16;
+            const dmg = Math.max(
+              1,
+              Math.floor(
+                calcDefenseAdjustedDamage(
+                  ownerRef2.atk,
+                  multiplier * elementMult(ownerRef2.element, b.element) * allyAtkBuffRef.current,
+                  b.def
+                ) * ALLY_DAMAGE_SCALE
+              )
+            );
+            damageBoss(dmg, ownerRef2.element, ownerIdxRef2, true, ownerRef2.bigSkillName);
           }, d);
           windDelay += 250;
         }
       }
-      setTimeout(() => doBossPhase(), 600);
+      setTimeout(() => doBossPhase(), fastMs(600));
     }, 400);
   }, [damageBoss, healAllAllies, addFloat, addBattleLog, doBossPhase]);
 
@@ -1628,18 +1870,37 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const useAllySkill = useCallback((allyIdx: number) => {
     if (battlePhaseRef.current !== "PLAYER_TURN") return;
     const ally = alliesRef.current[allyIdx];
-    if (!ally || ally.skillType !== "active") return;
+    if (!ally) return;
+    if (ally.normalSkillTrigger !== "Active") {
+      showAllySkillText(allyIdx, `${ally.normalSkillName} (패시브)`);
+      return;
+    }
     const gauge = allySkillGaugesRef.current[allyIdx];
-    if (gauge < 100) return;
+    if (gauge < SKILL_GAUGE_MAX) return;
     const b = bossRef.current;
+    const castGenericAttackSkill = (element: Element, mult: number, hitCount = 1, intervalMs = 220) => {
+      const dmg = Math.max(
+        1,
+        Math.floor(calcDefenseAdjustedDamage(ally.atk, mult * elementMult(element, b.element), b.def) * ALLY_DAMAGE_SCALE)
+      );
+      for (let i = 0; i < hitCount; i++) {
+        setTimeout(
+          () => damageBoss(dmg, element, allyIdx, true, ally.normalSkillName, Math.random() < 0.2),
+          fastMs(200 + i * intervalMs)
+        );
+      }
+    };
 
     if (ally.element === "fire") {
       // 삼중 강타: 3 normal attacks
-      const dmg = Math.max(1, Math.floor(ally.atk * 4 * elementMult("fire", b.element)) - b.def);
-      setTimeout(() => damageBoss(dmg, "fire", allyIdx), 200);
-      setTimeout(() => damageBoss(dmg, "fire", allyIdx), 450);
-      setTimeout(() => damageBoss(dmg, "fire", allyIdx), 700);
+      const skill = getSkillById(5001);
+      const mult = skill?.powerMultiplier ?? 4;
+      castGenericAttackSkill("fire", mult, 3, 250);
     } else if (ally.element === "water") {
+      showAllySkillText(allyIdx, ally.normalSkillName);
+      const skill = getSkillById(5002);
+      const mult = skill?.powerMultiplier ?? 3.8;
+      castGenericAttackSkill("water", mult, 1, 220);
       // 핑크 파워: 퍼즐 영역에 미유의 2×2 거대 블록 생성
       const g = gridRef.current;
       const gs2 = giantsRef.current;
@@ -1668,6 +1929,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         addBattleLog("미유 핑크 파워: 2×2 거대 블록 생성!");
       }
     } else if (ally.element === "wind") {
+      showAllySkillText(allyIdx, ally.normalSkillName);
+      const skill = getSkillById(5003);
+      const mult = skill?.powerMultiplier ?? 3.8;
+      castGenericAttackSkill("wind", mult, 1, 220);
       // 초록 선풍: 2×2 거대 블록 생성
       const g = gridRef.current;
       const gs2 = giantsRef.current;
@@ -1694,19 +1959,72 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         syncGrid(result.grid);
         syncGiants(result.giants);
       }
+    } else {
+      // Fallback: any other elemental skill still uses that element's basic hit effect.
+      showAllySkillText(allyIdx, ally.normalSkillName);
+      const linkedSkill = getSkillById(5001);
+      const mult = linkedSkill?.powerMultiplier ?? 3.8;
+      castGenericAttackSkill(ally.element, mult, 1, 220);
     }
 
     const newGauges = allySkillGaugesRef.current.map((g2, i) => i === allyIdx ? 0 : g2);
     allySkillGaugesRef.current = newGauges;
     setAllySkillGauges([...newGauges]);
-  }, [damageBoss]);
+  }, [damageBoss, addBattleLog, showAllySkillText]);
+
+  const rerollBoard = useCallback(() => {
+    if (battlePhaseRef.current !== "PLAYER_TURN") return;
+    syncGiants([]);
+    let next = makeGrid();
+    let tries = 0;
+    while (!hasAnyChainPath(next, lockedColorsRef.current) && tries < 20) {
+      next = makeGrid();
+      tries++;
+    }
+    syncGrid(next);
+    // Reshuffle only — do not advance boss count or re-enter boss phase (was breaking refill flow).
+    syncPhase("PLAYER_TURN");
+  }, []);
+
+  const addCrystals = useCallback((amount: number) => {
+    setCrystals((prev) => Math.max(0, prev + amount));
+  }, []);
+
+  const setBattleDeck = useCallback((unitIds: string[]) => {
+    const normalized = [...unitIds].slice(0, 3);
+    if (!normalized.length) return;
+    setBattleDeckUnitIds(normalized);
+    const next = makeAllies(normalized);
+    alliesRef.current = next;
+    setAllies(next);
+    currentAllyIdxRef.current = 0;
+    setCurrentAllyIdx(0);
+  }, []);
+
+  const summonUnits = useCallback((count: 1 | 10): UnitData[] | null => {
+    const cost = count === 10 ? SUMMON_COST_SINGLE * 10 : SUMMON_COST_SINGLE;
+    if (crystals < cost) return null;
+
+    const results: UnitData[] = Array.from({ length: count }, () => {
+      const grade = pickSummonGrade();
+      return pickRandomUnitByGrade(grade);
+    });
+
+    setCrystals((prev) => prev - cost);
+    setOwnedUnits((prev) => [...prev, ...results]);
+    return results;
+  }, [crystals]);
 
   // ─── Reset ────────────────────────────────────────────────────────────────
 
   const resetGame = useCallback(() => {
     stopFeverTimer();
     const g = makeGrid();
-    const a = makeAllies();
+    const prevHpById = new Map(alliesRef.current.map((al) => [al.id, al.hp]));
+    const a = makeAllies(battleDeckUnitIds).map((al) => {
+      const prevHp = prevHpById.get(al.id);
+      return prevHp === undefined ? al : { ...al, hp: Math.max(0, Math.min(al.maxHp, prevHp)) };
+    });
     const b = makeBoss();
     gridRef.current   = g; setGrid(g);
     giantsRef.current = []; setGiants([]);
@@ -1714,7 +2032,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     bossRef.current   = b; setBoss(b);
     currentAllyIdxRef.current  = 0; setCurrentAllyIdx(0);
     allySkillGaugesRef.current = [0, 0, 0]; setAllySkillGauges([0, 0, 0]);
-    allyTurnsLeftRef.current  = 3; setAllyTurnsLeft(3);
+    allyTurnsLeftRef.current  = 1; setAllyTurnsLeft(1);
     lockedColorsRef.current   = []; setLockedColors([]);
     lockedTurnsLeftRef.current = 0; setLockedTurnsLeft(0);
     feverGaugeRef.current  = 0; setFeverGauge(0);
@@ -1728,27 +2046,28 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     allyAtkBuffRef.current = 1.0; allyAtkBuffTurnsRef.current = 0;
     setAllyAtkBuffActive(false);
     battleLogRef.current = []; setBattleLog([]);
+    setAllySkillTexts([null, null, null]);
     setScore(0);
     battlePhaseRef.current = "PLAYER_TURN"; setBattlePhase("PLAYER_TURN");
     setBossAnim("idle");
     setBossSkillEffect("none");
     linkPathRef.current = []; setLinkPath([]);
     isLinkingRef.current = false; setIsLinking(false);
-  }, [stopFeverTimer]);
+  }, [stopFeverTimer, battleDeckUnitIds]);
 
   // ─── Context value ────────────────────────────────────────────────────────
 
   return (
     <GameContext.Provider value={{
-      grid, giants, allies, boss, bossAnim, bossSkillEffect,
+      grid, giants, allies, boss, bossAnim, bossSkillEffect, bossSkills,
       currentAllyIdx, allyTurnsLeft, battlePhase, linkPath, isLinking,
       damageFloats, attackEvents, combatHits, blockBreakEvent,
       allySkillGauges, isPuzzleLocked, lockedColors,
       feverGauge, isFever, feverSecsLeft, feverTimerPct,
-      comboCount, score, allyAtkBuffActive, battleLog,
-      bossCountFull, rockDropCells,
+      comboCount, score, allyAtkBuffActive, battleLog, allySkillTexts,
+      bossCountFull, rockDropCells, crystals, ownedUnits, battleDeckUnitIds,
       startLink, extendLink, endLink, handleGiantTap,
-      useAllySkill, addBattleLog, resetGame,
+      useAllySkill, addCrystals, summonUnits, setBattleDeck, rerollBoard, addBattleLog, resetGame,
     }}>
       {children}
     </GameContext.Provider>

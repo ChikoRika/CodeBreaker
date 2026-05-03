@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Dimensions, StyleSheet, View } from "react-native";
-import { useGame, Element, ALLY_DEFS } from "@/context/GameContext";
+import { useGame, Element } from "@/context/GameContext";
 
 const { width: W, height: H } = Dimensions.get("window");
 
@@ -12,10 +12,8 @@ const ALLY_Y = H * 0.42;
 const EL_COLORS: Record<Element, string> = {
   fire:  "#FF3300",
   water: "#3399FF",
-  heal:  "#00DD66",
   light: "#FFEE00",
   wind:  "#10B981",
-  dark:  "#9933FF",
 };
 const BOSS_HIT_COLOR = "#7B00FF";
 

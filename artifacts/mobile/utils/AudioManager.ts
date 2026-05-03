@@ -24,15 +24,18 @@ function ac(): AudioContext | null {
   if (!AC) return null;
   if (!_ctx || _ctx.state === "closed") {
     try {
-      _ctx = new AC();
-      _masterGain = _ctx.createGain();
-      _masterGain.gain.value = _vol;
-      _masterGain.connect(_ctx.destination);
+      const next = new AC();
+      _ctx = next;
+      const gain = next.createGain();
+      gain.gain.value = _vol;
+      gain.connect(next.destination);
+      _masterGain = gain;
     } catch {
       return null;
     }
   }
-  if (_ctx.state === "suspended") _ctx.resume().catch(() => {});
+  const c = _ctx;
+  if (c && c.state === "suspended") c.resume().catch(() => {});
   return _ctx;
 }
 
@@ -161,7 +164,12 @@ function _homeBGMTick() {
 }
 
 export async function playHomeBGM() {
-  if (Platform.OS !== "web") { await initNativeAudio(); startNativeBGM(); return; }
+  if (Platform.OS !== "web") {
+    await initNativeAudio();
+    await startNativeBGM();
+    return;
+  }
+  stopBattleBGM();
   if (_homeBGMRunning) return;
   const c = ac(); if (!c) return;
   _homeBGMRunning = true; _homeBGMBeat = 0;
@@ -243,7 +251,12 @@ function _battleBGMTick() {
 }
 
 export async function playBattleBGM() {
-  if (Platform.OS !== "web") { await initNativeAudio(); startNativeBGM(); return; }
+  if (Platform.OS !== "web") {
+    await initNativeAudio();
+    await startNativeBGM();
+    return;
+  }
+  stopHomeBGM();
   if (_battleBGMRunning) return;
   const c = ac(); if (!c) return;
   _battleBGMRunning = true; _battleBGMBeat = 0;

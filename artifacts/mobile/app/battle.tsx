@@ -73,12 +73,30 @@ function FloatItem({ float }: { float: { id: string; value: number; type: string
       Animated.sequence([Animated.delay(600), Animated.timing(alpha, { toValue: 0, duration: 700, useNativeDriver: true })]),
     ]).start();
   }, []);
-  const color  = float.type === "blast" ? "#F59E0B" : float.type === "heal" ? "#22C55E" : "#EF4444";
+  const color =
+    float.type === "heal" ? "#22C55E" :
+    float.type === "blast" ? "#F59E0B" :
+    float.type === "weak" || float.type === "weak_crit" ? "#94A3B8" :
+    float.type === "strong" || float.type === "strong_crit" ? "#22D3EE" :
+    float.type === "crit" ? "#F43F5E" :
+    "#EF4444";
   const prefix = float.type === "heal" ? "+" : "-";
-  const suffix = float.type === "blast" ? " 💥" : "";
+  const suffix =
+    float.type === "blast" ? " 💥" :
+    float.type === "weak" ? " (약한 공격: 속성 불일치)" :
+    float.type === "strong" ? " (강한 공격: 속성 일치)" :
+    float.type === "crit" ? " (치명타)" :
+    float.type === "weak_crit" ? " (약한 공격 + 치명타)" :
+    float.type === "strong_crit" ? " (강한 공격 + 치명타)" :
+    "";
+  const fontSize =
+    float.type === "strong" || float.type === "strong_crit" ? 22 :
+    float.type === "weak" || float.type === "weak_crit" ? 16 :
+    float.type === "crit" ? 21 :
+    18;
   return (
     <Animated.View style={[styles.floatWrap, { transform: [{ translateY: rise }], opacity: alpha }]} pointerEvents="none">
-      <Text style={[styles.floatText, { color }]}>{prefix}{float.value.toLocaleString()}{suffix}</Text>
+      <Text style={[styles.floatText, { color, fontSize }]}>{prefix}{float.value.toLocaleString()}{suffix}</Text>
     </Animated.View>
   );
 }
@@ -132,7 +150,7 @@ function GameUI() {
         Animated.timing(bossFlash, { toValue: 0,    duration: 450, useNativeDriver: true }),
       ]);
       bossFlashAnim.current.start();
-    } else {
+    } else if (!latest.heal) {
       const strength = latest.strong ? 0.6 : 0.4;
       allyFlashAnim.current?.stop();
       allyFlashAnim.current = Animated.sequence([
@@ -247,9 +265,9 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   battleSection: { flex: 5, minHeight: 240, maxHeight: 340, position: "relative" },
   thinDivider: { height: 1, backgroundColor: "#000000" },
-  allyPuzzleWrap: { flex: 6, position: "relative", overflow: "hidden" },
+  allyPuzzleWrap: { flex: 6, minHeight: 0, position: "relative", overflow: "hidden" },
   divider: { height: 2, marginHorizontal: 10 },
-  puzzleSection: { flex: 1 },
+  puzzleSection: { flex: 1, minHeight: 0 },
   endOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(255,255,255,0.96)",

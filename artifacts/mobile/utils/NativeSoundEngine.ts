@@ -229,8 +229,9 @@ let _bgmSound: Audio.Sound | null = null;
 let _bgmActive = false;
 
 export async function startNativeBGM(): Promise<void> {
-  if (Platform.OS === "web" || _bgmActive) return;
+  if (Platform.OS === "web") return;
   try {
+    await stopNativeBGM();
     await initNativeAudio();
     const uri = await getOrCreateWAV("bgm_loop", renderBGM);
     const { sound } = await Audio.Sound.createAsync(

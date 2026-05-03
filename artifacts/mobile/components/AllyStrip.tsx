@@ -3,7 +3,6 @@ import {
   Animated,
   Dimensions,
   Easing,
-  Image,
   Modal,
   StyleSheet,
   Text,
@@ -11,19 +10,21 @@ import {
   View,
 } from "react-native";
 import Svg, { Circle, Rect } from "react-native-svg";
-import { useGame, Element, ALLY_DEFS } from "@/context/GameContext";
+import { useGame, Element, ALLY_DEFS, SKILL_GAUGE_MAX } from "@/context/GameContext";
 
 const { width: SW } = Dimensions.get("window"); // used as initial strip width estimate
-
-const CHAR_IMAGES = [
-  require("../assets/images/akane.jpg"),
-  require("../assets/images/miyu.jpg"),
-  require("../assets/images/shizuka.jpg"),
-] as const;
 
 const PORTRAIT_W  = 64;
 const PORTRAIT_H  = 68;
 const CORNER_SIZE = 8;
+
+function AllyAvatar({ name, color }: { name: string; color: string }) {
+  return (
+    <View style={[styles.avatarWrap, { backgroundColor: color }]}>
+      <Text style={styles.avatarText}>{name.slice(0, 2).toUpperCase()}</Text>
+    </View>
+  );
+}
 
 // ─── Pixel-art bright background for ally strip ───────────────────────────────
 
@@ -77,7 +78,7 @@ function WaterFill({ gauge, color }: { gauge: number; color: string }) {
 
   useEffect(() => {
     Animated.timing(fillAnim, {
-      toValue: gauge / 100,
+      toValue: gauge / SKILL_GAUGE_MAX,
       duration: 600, useNativeDriver: false,
       easing: Easing.out(Easing.cubic),
     }).start();
@@ -100,7 +101,7 @@ function WaterFill({ gauge, color }: { gauge: number; color: string }) {
 
   const fillH = fillAnim.interpolate({ inputRange: [0, 1], outputRange: [0, PORTRAIT_H] });
   const waveT = waveX.interpolate({ inputRange: [0, 1], outputRange: [-PORTRAIT_W, 0] });
-  const full  = gauge >= 100;
+  const full  = gauge >= SKILL_GAUGE_MAX;
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -182,13 +183,15 @@ function SkillInfoModal({
 }) {
   const { useAllySkill } = useGame();
 
-  const typeLabel = allyDef.skillType === "active" ? "액티브" : "패시브";
-  const typeBg    = allyDef.skillType === "active" ? "#6C3AED" : "#0369A1";
+  const typeLabel = allyDef.normalSkillTrigger === "Active" ? "일반 스킬(발동)" : "일반 스킬(패시브)";
+  const typeBg    = allyDef.normalSkillTrigger === "Active" ? "#6C3AED" : "#0369A1";
 
   const handleUse = () => {
-    if (allyDef.skillType === "active" && skillReady) {
+    if (allyDef.normalSkillTrigger === "Active" && skillReady) {
       onClose();
       setTimeout(() => useAllySkill(allyIdx), 80);
+    } else if (allyDef.normalSkillTrigger !== "Active") {
+      onClose();
     }
   };
 
@@ -212,10 +215,10 @@ function SkillInfoModal({
               </View>
             </View>
             <View style={smStyles.skillCenter}>
-              <Text style={smStyles.skillName}>{allyDef.skillName}</Text>
-              <Text style={smStyles.skillDesc}>{allyDef.skillDesc}</Text>
+              <Text style={smStyles.skillName}>{allyDef.normalSkillName}</Text>
+              <Text style={smStyles.skillDesc}>{allyDef.normalSkillDesc}</Text>
             </View>
-            {allyDef.skillType === "active" ? (
+            {allyDef.normalSkillTrigger === "Active" ? (
               <TouchableOpacity
                 style={[smStyles.useBtn, !skillReady && smStyles.useBtnDisabled]}
                 onPress={handleUse}
@@ -239,13 +242,13 @@ function SkillInfoModal({
               </View>
             </View>
             <View style={smStyles.skillCenter}>
-              <Text style={smStyles.skillName}>{allyDef.giantSkillName}</Text>
-              <Text style={smStyles.skillDesc}>{allyDef.giantSkillDesc}</Text>
+              <Text style={smStyles.skillName}>{allyDef.bigSkillName}</Text>
+              <Text style={smStyles.skillDesc}>{allyDef.bigSkillDesc}</Text>
               <Text style={smStyles.giantHint}>거대 블록 탭 시 자동 발동</Text>
             </View>
           </View>
 
-          {allyDef.skillType === "active" && !skillReady && (
+          {allyDef.normalSkillTrigger === "Active" && !skillReady && (
             <Text style={smStyles.notReady}>스킬 게이지가 가득 차야 발동할 수 있습니다.</Text>
           )}
         </TouchableOpacity>
@@ -283,7 +286,7 @@ const smStyles = StyleSheet.create({
 // ─── Portrait card ────────────────────────────────────────────────────────────
 
 function Portrait({
-  ally, allyDef, hp, isCurrentTurn, isAttacking, skillGauge, allyIdx, turnsLeft, atkBuffActive,
+  ally, allyDef, hp, isCurrentTurn, isAttacking, skillGauge, allyIdx, turnsLeft, atkBuffActive, skillText, combatHits,
 }: {
   ally:          typeof import("@/context/GameContext").ALLY_DEFS[0] & { hp: number };
   allyDef:       typeof ALLY_DEFS[0];
@@ -294,6 +297,8 @@ function Portrait({
   allyIdx:       number;
   turnsLeft:     number;
   atkBuffActive: boolean;
+  skillText?:    string | null;
+  combatHits:    Array<{ id: string; targetType: "boss" | "ally"; allyIdx?: number; damage: number; heal?: boolean }>;
 }) {
   const maxHp      = allyDef.maxHp;
   const hpPct      = Math.max(0, Math.min(1, hp / maxHp));
@@ -301,6 +306,10 @@ function Portrait({
   const scaleAnim  = useRef(new Animated.Value(1)).current;
   const glowAnim   = useRef(new Animated.Value(0)).current;
   const [showSkill, setShowSkill] = useState(false);
+  const healSparkAnim = useRef(new Animated.Value(0)).current;
+  const healTextAnim = useRef(new Animated.Value(0)).current;
+  const [healText, setHealText] = useState<number | null>(null);
+  const lastHealHitIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     Animated.timing(hpAnim, { toValue: hpPct, duration: 500, useNativeDriver: false }).start();
@@ -324,15 +333,37 @@ function Portrait({
 
   const isDead     = hp <= 0;
   const hpColor    = hpPct > 0.5 ? "#22C55E" : hpPct > 0.25 ? "#F59E0B" : "#EF4444";
-  const skillReady = skillGauge >= 100;
-  const isActive   = allyDef.skillType === "active";
-  const vGaugeAnim = useRef(new Animated.Value(skillGauge / 100)).current;
+  const skillReady = skillGauge >= SKILL_GAUGE_MAX;
+  const isActive   = allyDef.normalSkillTrigger === "Active";
+  const vGaugeAnim = useRef(new Animated.Value(skillGauge / SKILL_GAUGE_MAX)).current;
 
   useEffect(() => {
     Animated.timing(vGaugeAnim, {
-      toValue: skillGauge / 100, duration: 400, useNativeDriver: false,
+      toValue: skillGauge / SKILL_GAUGE_MAX, duration: 400, useNativeDriver: false,
     }).start();
   }, [skillGauge]);
+
+  useEffect(() => {
+    if (!combatHits.length) return;
+    const latest = combatHits[combatHits.length - 1];
+    if (latest.id === lastHealHitIdRef.current) return;
+    if (latest.targetType !== "ally" || latest.allyIdx !== allyIdx || !latest.heal) return;
+    lastHealHitIdRef.current = latest.id;
+    setHealText(latest.damage);
+    healSparkAnim.setValue(0);
+    healTextAnim.setValue(0);
+    Animated.parallel([
+      Animated.sequence([
+        Animated.timing(healSparkAnim, { toValue: 1, duration: 120, useNativeDriver: true }),
+        Animated.timing(healSparkAnim, { toValue: 0, duration: 450, useNativeDriver: true }),
+      ]),
+      Animated.sequence([
+        Animated.timing(healTextAnim, { toValue: 1, duration: 120, useNativeDriver: true }),
+        Animated.delay(450),
+        Animated.timing(healTextAnim, { toValue: 0, duration: 220, useNativeDriver: true }),
+      ]),
+    ]).start(() => setHealText(null));
+  }, [combatHits, allyIdx, healSparkAnim, healTextAnim]);
 
   return (
     <View style={styles.portraitGroup}>
@@ -363,12 +394,8 @@ function Portrait({
             <View style={[styles.cornerBL, { borderBottomColor: allyDef.borderColor, borderLeftColor: allyDef.borderColor }]} />
             <View style={[styles.cornerBR, { borderBottomColor: allyDef.borderColor, borderRightColor: allyDef.borderColor }]} />
 
-            {/* Character image */}
-            <Image
-              source={CHAR_IMAGES[allyIdx] ?? CHAR_IMAGES[0]}
-              style={styles.charImage}
-              resizeMode="cover"
-            />
+            {/* Character thumbnail (fallback-safe, no missing asset issue) */}
+            <AllyAvatar name={allyDef.name} color={allyDef.borderColor} />
 
             {/* Element badge */}
             <View style={[styles.labelBadge, { backgroundColor: allyDef.borderColor + "CC" }]}>
@@ -381,17 +408,22 @@ function Portrait({
             </View>
 
             {/* Skill ready badge — top-left corner */}
-            {isActive && skillGauge >= 100 && (
+            {isActive && skillGauge >= SKILL_GAUGE_MAX && (
               <View style={[styles.skillReadyBadge, { borderColor: allyDef.borderColor }]}>
                 <Text style={styles.skillReadyIcon}>!</Text>
               </View>
             )}
+            {skillText ? (
+              <View style={styles.skillTextChip}>
+                <Text style={styles.skillTextChipText}>{skillText}</Text>
+              </View>
+            ) : null}
 
             {/* 남은 턴 overlay on portrait */}
             {isCurrentTurn && (
               <View style={styles.turnsLeftChip} pointerEvents="none">
                 <Text style={[styles.turnsLeftChipText, { color: allyDef.borderColor }]}>
-                  남은 턴 {turnsLeft}
+                  현재 턴
                 </Text>
               </View>
             )}
@@ -405,6 +437,28 @@ function Portrait({
                 borderRadius: 8,
               }]}
             />
+            <Animated.View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, {
+                backgroundColor: "#22C55E",
+                opacity: healSparkAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 0.32] }),
+                borderRadius: 8,
+                transform: [{ scale: healSparkAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.08] }) }],
+              }]}
+            />
+            {healText !== null ? (
+              <Animated.Text
+                style={[
+                  styles.healPerPortrait,
+                  {
+                    opacity: healTextAnim,
+                    transform: [{ translateY: healTextAnim.interpolate({ inputRange: [0, 1], outputRange: [6, -14] }) }],
+                  },
+                ]}
+              >
+                +{healText.toLocaleString()}
+              </Animated.Text>
+            ) : null}
 
             {isDead && (
               <View style={styles.deadX}>
@@ -466,7 +520,7 @@ function Portrait({
 export default function AllyStrip({ attackingElement }: {
   attackingElement?: Element | null;
 }) {
-  const { allies, currentAllyIdx, allyTurnsLeft, combatHits, allySkillGauges, allyAtkBuffActive } = useGame();
+  const { allies, currentAllyIdx, allyTurnsLeft, combatHits, allySkillGauges, allyAtkBuffActive, allySkillTexts } = useGame();
   const allyFlashOp  = useRef(new Animated.Value(0)).current;
   const lastHitIdRef = useRef<string | null>(null);
   const animRef      = useRef<Animated.CompositeAnimation | null>(null);
@@ -474,7 +528,7 @@ export default function AllyStrip({ attackingElement }: {
   useEffect(() => {
     if (!combatHits.length) return;
     const latest = combatHits[combatHits.length - 1];
-    if (latest.id === lastHitIdRef.current || latest.targetType !== "ally") return;
+    if (latest.id === lastHitIdRef.current || latest.targetType !== "ally" || latest.heal) return;
     lastHitIdRef.current = latest.id;
     const strength = latest.strong ? 0.55 : 0.38;
     animRef.current?.stop();
@@ -493,7 +547,7 @@ export default function AllyStrip({ attackingElement }: {
       onLayout={(e) => setStripSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
     >
       <PixelArtBg w={stripSize.w} h={stripSize.h} />
-      {ALLY_DEFS.map((def, i) => {
+      {allies.map((def, i) => {
         const allyState = allies[i];
         return (
           <Portrait
@@ -507,6 +561,8 @@ export default function AllyStrip({ attackingElement }: {
             allyIdx={i}
             turnsLeft={allyTurnsLeft}
             atkBuffActive={allyAtkBuffActive}
+            skillText={allySkillTexts[i]}
+            combatHits={combatHits}
           />
         );
       })}
@@ -558,11 +614,20 @@ const styles = StyleSheet.create({
   neonRight:  { right: 0,  top: 0 },
   neonBottom: { bottom: 0, left: 0 },
   neonLeft:   { left: 0,   top: 0 },
-  charImage: {
+  avatarWrap: {
     position: "absolute",
-    top: 0, left: 0,
+    top: 0,
+    left: 0,
     width: PORTRAIT_W,
-    height: PORTRAIT_H * 2.2,
+    height: PORTRAIT_H,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "900",
+    letterSpacing: 0.6,
   },
   labelBadge: {
     position: "absolute", top: 4, right: 4,
@@ -598,6 +663,20 @@ const styles = StyleSheet.create({
     fontSize: 7, fontWeight: "900", color: "#FFFFFF", zIndex: 1, letterSpacing: 0.3,
     textShadowColor: "rgba(0,0,0,0.6)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2,
   },
+  healPerPortrait: {
+    position: "absolute",
+    top: 14,
+    left: 4,
+    right: 4,
+    textAlign: "center",
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#86EFAC",
+    textShadowColor: "rgba(0,0,0,0.65)",
+    textShadowRadius: 4,
+    textShadowOffset: { width: 0, height: 1 },
+    zIndex: 30,
+  },
   skillReadyBadge: {
     position: "absolute",
     top: 3, left: 3,
@@ -611,6 +690,22 @@ const styles = StyleSheet.create({
   skillReadyIcon: {
     fontSize: 11, fontWeight: "900", color: "#7C2D12",
     lineHeight: 14,
+  },
+  skillTextChip: {
+    position: "absolute",
+    top: -16,
+    alignSelf: "center",
+    backgroundColor: "rgba(17,24,39,0.92)",
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    zIndex: 40,
+  },
+  skillTextChipText: {
+    color: "#FDE68A",
+    fontSize: 9,
+    fontWeight: "900",
+    letterSpacing: 0.2,
   },
   vGaugeTrack: {
     width: 7,
